@@ -11,7 +11,7 @@ export interface TrackData {
   checkpoints: number[];
   stars: { s: number; offsets: number[] }[];
   boosts: { s: number; length: number; width: number }[];
-  landmarks: { name: string; x: number; z: number; r?: number }[];
+  landmarks: { name: string; x: number; z: number; r?: number | null }[];
   centerline: number[];
 }
 

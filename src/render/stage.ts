@@ -11,6 +11,7 @@ import { Mood } from './mood';
 import { bakeSky, createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
+import { createAquario } from './aquario';
 import { createBosque } from './bosque';
 import { createPraia } from './praia';
 import { smooth, type World } from './scenery';
@@ -18,7 +19,7 @@ import { createVila } from './vila';
 import { REFLECTED } from './water';
 
 /** Construtor do cenário de cada pista, pelo id dela. */
-const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque };
+const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque, '06': createAquario };
 
 const HAZE = { color: '#a9d8f5', near: 90, far: 430 };
 
