@@ -36,7 +36,11 @@ for f in sorted(extra.glob('*mundo-0*.png')):
     n = f.name.split('mundo-')[1][:2]
     Image.open(f).convert('RGB').resize((480, 270), Image.LANCZOS).save(root / f'public/thumbs/mundo-{n}.webp', quality=82)
 
-# ícone do app: o Raul no kart, da arte da tela de nitro
-hero = Image.open(src / 'ui-04-nitro-ativo.png').convert('RGB').crop((545, 195, 1085, 735))
-for name, size in (('icon-192', 192), ('icon-512', 512), ('icon-maskable-512', 512), ('apple-touch-icon', 180)):
-    hero.resize((size, size), Image.LANCZOS).save(root / f'public/icons/{name}.png')
+# ícone do app: o rosto do Raul bem de perto, da arte da tela de nitro, preenchendo o quadro
+# inteiro e sem transparência (o iPhone corta os cantos sozinho). O maskable é um pouco mais
+# aberto porque o Android pode recortar em círculo.
+art = Image.open(src / 'ui-04-nitro-ativo.png').convert('RGB')
+close, wide = art.crop((565, 190, 995, 620)), art.crop((530, 160, 1030, 660))
+for name, size, crop in (('icon-192', 192, close), ('icon-512', 512, close), ('icon-maskable-512', 512, wide),
+                         ('apple-touch-icon', 180, close), ('apple-touch-icon-512', 512, close)):
+    crop.resize((size, size), Image.LANCZOS).save(root / f'public/icons/{name}.png')
