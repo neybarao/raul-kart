@@ -55,7 +55,7 @@ function dome(env: number): THREE.Mesh {
       vertexShader: vertex, fragmentShader: fragment, side: THREE.BackSide, depthWrite: false,
       uniforms: {
         sun: { value: LIGHT }, disc: { value: DISC }, env: { value: env },
-        peach: { value: lin('#ffcf9c') }, pink: { value: lin('#eebfca') }, blue: { value: lin('#7f9fe6') }, gold: { value: lin('#ffd069') },
+        peach: { value: lin('#ffc68a') }, pink: { value: lin('#eebfca') }, blue: { value: lin('#7f9fe6') }, gold: { value: lin('#ffd069') },
       },
     }),
   );
@@ -102,5 +102,5 @@ export function createSunset(): SkyLook {
   group.add(dome(0), createClouds(new THREE.Vector3(1.12, 0.93, 0.72), lin('#f4bfa6')), ranges());
   const env = new THREE.Scene();
   env.add(dome(1));
-  return { dome: group, env, ambient: 1.02, light: LIGHT, color: '#ffd9a0', intensity: 3.5 };
+  return { dome: group, env, ambient: 1.02, light: LIGHT, color: '#ffcf8c', intensity: 3.8 };
 }

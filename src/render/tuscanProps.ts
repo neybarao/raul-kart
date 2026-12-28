@@ -1,6 +1,6 @@
 // Peças das Colinas da Toscana. Como em props.ts: base em y = 0 e frente em +Z.
 import * as THREE from 'three';
-import { box } from './props';
+import { box as softBox } from './props';
 import { Builder, extrude, mat, rng, surface, tube, type Paint } from './toy';
 
 export type Detail = 'near' | 'far';
@@ -12,7 +12,15 @@ const TILES = ['#d9602e', '#e57238', '#c9512a', '#ea8147'];
 const SHUTTER = '#2f7d4a';
 const TERRACOTTA = '#cf6a36';
 
-const sphere = (w = 14, h = 10) => new THREE.SphereGeometry(1, w, h);
+/** Ligado enquanto se monta a versão de longe de uma construção: mesmas medidas, bem menos triângulos. */
+let coarse = false;
+export function fromAfar(draw: () => void): void {
+  coarse = true;
+  draw();
+  coarse = false;
+}
+const box = (w: number, h: number, d: number, r = 0.12): THREE.BufferGeometry => (coarse ? new THREE.BoxGeometry(w, h, d) : softBox(w, h, d, r));
+const sphere = (w = 14, h = 10) => new THREE.SphereGeometry(1, coarse ? Math.max(4, w >> 1) : w, coarse ? Math.max(3, h >> 1) : h);
 /** Peça miúda, que não precisa de canto arredondado. */
 const slat = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
 const V2 = (list: number[][]) => list.map(([x, y]) => new THREE.Vector2(x, y));
@@ -69,11 +77,11 @@ function leafAt(b: Builder, x: number, y: number, z: number, dir: THREE.Vector3,
 }
 
 export function grapes(b: Builder, detail: Detail, seed = 1): void {
-  const near = detail === 'near';
+  const near = detail === 'near' && !coarse;
   const g = near ? sphere(7, 5) : sphere(5, 4);
   const r = rng(seed);
   const paint: Paint = (_p, n, out) => out.set('#5b2a94').lerp(C('#a765dd'), clamp01(n.y * 0.55 + 0.45));
-  const rows = near ? [4, 5, 4, 3, 1] : [3, 2, 1];
+  const rows = near ? [4, 5, 4, 3, 1] : [2, 2, 1];
   rows.forEach((count, i) => {
     const R = count === 1 ? 0 : 0.115 + count * 0.022;
     for (let k = 0; k < count; k++) {
@@ -102,13 +110,13 @@ export function vine(b: Builder, detail: Detail): void {
   };
   for (let i = 0; i < 3; i++) b.add(near ? sphere(8, 5) : sphere(7, 4), core, near ? 0.8 : 0.95, mat((i - 1) * 0.9, 1.33, 0, 0, i, 0, 0.62, near ? 0.32 : 0.45, near ? 0.32 : 0.46));
   const dir = new THREE.Vector3();
-  const count = near ? 34 : 9;
+  const count = near ? 34 : 6;
   for (let i = 0; i < count; i++) {
     const a = -0.35 + ((i * 0.382) % 1) * 3.85;
     const x = ((i + r() * 0.8) / count - 0.5) * VINE * 1.04;
     dir.set((r() - 0.5) * 1.1, Math.sin(a) * 0.9 + 0.1 + (r() - 0.5) * 0.4, Math.cos(a) + (r() - 0.5) * 0.4);
     const k = near ? 0.4 : 0.42;
-    leafAt(b, x, 1.33 + Math.sin(a) * k * 1.02, Math.cos(a) * k * 1.12, dir, (near ? 0.29 : 0.4) * (0.8 + r() * 0.5), 0.26 + Math.max(0, Math.sin(a)) * 0.42 + (r() - 0.5) * 0.24, (r() - 0.5) * 1.1, !near);
+    leafAt(b, x, 1.33 + Math.sin(a) * k * 1.02, Math.cos(a) * k * 1.12, dir, (near ? 0.29 : 0.46) * (0.8 + r() * 0.5), 0.26 + Math.max(0, Math.sin(a)) * 0.42 + (r() - 0.5) * 0.24, (r() - 0.5) * 1.1, !near);
   }
   for (const [x, z] of near ? [[-0.6, 0.38], [0.6, 0.4], [0.02, -0.38]] : [[-0.5, 0.34], [0.55, -0.34]]) b.at(mat(x, 1.06, z, 0, 0, 0, near ? 1 : 1.1), () => grapes(b, detail, 3 + x * 10));
 }
@@ -211,20 +219,22 @@ export function bush(b: Builder, detail: Detail): void {
 // ---------- flores ----------
 
 function poppyHead(b: Builder, near: boolean): void {
-  const red: Paint = (p, _n, out) => out.set('#c42414').lerp(C('#ff5330'), clamp01(Math.hypot(p.x, p.z) * 1.1 - 0.05));
   if (!near) {
     b.add(new THREE.SphereGeometry(1, 7, 3, 0, 6.283, 0, 1.7), '#f4472b', 0.6, mat(0, 0, 0, 0, 0, 0, 0.27, 0.13, 0.27));
     b.add(sphere(4, 3), '#e9b52c', 0.6, mat(0, 0.12, 0, 0, 0, 0, 0.08, 0.05, 0.08));
     return;
   }
-  // cinco pétalas largas em forma de concha
-  const petal = surface(5, 9, (u, v, out) => {
-    const c = Math.cos(v * 6.283);
-    const q = u * 0.33;
-    const w = 0.245 * Math.sqrt(Math.max(0, 1 - ((u - 0.56) / 0.46) ** 2));
-    out.set(q - 0.03 * c * c, 1.9 * q * q + Math.sin(v * 6.283) * 0.012 + c * c * 0.07 * u, c * w);
-  });
-  for (let i = 0; i < 5; i++) b.add(petal, red, 0.55, mat(0, (i % 2) * 0.025, 0, 0, i * 1.2566, 0.05));
+  // copo de pétalas largas: sobe por fora até a borda ondulada e volta por dentro
+  const lobes = (a: number) => Math.abs(Math.sin(a * 2.5)) ** 0.6;
+  b.add(surface(6, 20, (u, v, out) => {
+    const a = v * 6.283;
+    const q = u < 0.5 ? u * 2 : 2 - u * 2;
+    const R = 0.37 * q * (0.84 + 0.16 * lobes(a) * q);
+    out.set(Math.cos(a) * R, 0.2 * q ** 2.2 + (u < 0.5 ? -0.02 : 0.015) + 0.05 * q * lobes(a), Math.sin(a) * R);
+  }), (p, _n, out) => {
+    const q = Math.hypot(p.x, p.z) / 0.37;
+    out.set('#a81c10').lerp(C('#ff5832'), clamp01(q * 1.05 - 0.02) * (0.62 + 0.38 * lobes(Math.atan2(p.z, p.x))));
+  }, 0.55);
   b.add(sphere(9, 5), '#d9b13a', 0.6, mat(0, 0.06, 0, 0, 0, 0, 0.075, 0.06, 0.075));
   for (let i = 0; i < 8; i++) b.add(sphere(4, 3), '#4a2412', 0.6, mat(Math.cos(i * 0.785) * 0.1, 0.075, Math.sin(i * 0.785) * 0.1, 0, 0, 0, 0.022));
 }
@@ -247,7 +257,7 @@ export function poppies(b: Builder, detail: Detail): void {
 
 /** Gerânios: folhas verdes com bolinhas vermelhas por cima, na largura `w`. */
 function geraniums(b: Builder, w: number): void {
-  const n = Math.max(3, Math.round(w / 0.26));
+  const n = Math.max(coarse ? 2 : 3, Math.round(w / (coarse ? 0.5 : 0.26)));
   for (let i = 0; i < n; i++) {
     const x = ((i + 0.5) / n - 0.5) * w;
     b.add(sphere(7, 5), (_p, q, out) => out.set('#2f6a1f').lerp(C('#7fb233'), clamp01(q.y * 0.5 + 0.4)), 0.95, mat(x, 0.08, 0, 0, 0, 0, 0.2, 0.17, 0.2));
@@ -333,13 +343,14 @@ export function hayBale(b: Builder, detail: Detail): void {
 // ---------- telhados ----------
 
 /** Uma água do telhado: beiral em z = 0, subindo para -Z até a cumeeira. */
-function slope(b: Builder, eave: number, ridge: number, run: number, rise: number, detail: Detail, seed: number): void {
+function slope(b: Builder, eave: number, ridge: number, run: number, rise: number, want: Detail, seed: number): void {
+  const detail = coarse ? 'far' : want;
   const L = Math.hypot(run, rise);
   const r = rng(seed);
   b.at(mat(0, 0, 0, -Math.atan2(run, rise), 0, 0), () => {
     const plate = new THREE.Shape(V2([[-eave, 0], [eave, 0], [ridge + 0.001, L], [-ridge - 0.001, L]]));
     b.add(new THREE.ShapeGeometry(plate), '#a8421f', 0.85);
-    const wide = detail === 'near' ? 0.46 : 0.95;
+    const wide = detail === 'near' ? 0.46 : coarse ? 0.6 : 0.95;
     const cols = Math.max(1, Math.round((eave * 2) / wide));
     const w = (eave * 2) / cols;
     const reach = (x: number) => (Math.abs(x) <= ridge ? L : (L * (eave - Math.abs(x))) / Math.max(0.01, eave - ridge));
@@ -368,11 +379,11 @@ function ridgeTiles(b: Builder, a: number[], c: number[], size: number, detail: 
   const d = new THREE.Vector3(...(c as [number, number, number])).sub(from);
   const L = d.length();
   if (L < 0.1) return;
-  const n = detail === 'near' ? Math.max(1, Math.round(L / 0.62)) : 1;
+  const n = detail === 'near' && !coarse ? Math.max(1, Math.round(L / 0.62)) : 1;
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
   for (let i = 0; i < n; i++) {
     const at = from.clone().addScaledVector(d, (i + 0.5) / n);
-    b.add(new THREE.CylinderGeometry(size * 0.85, size, (L / n) * 1.1, detail === 'near' ? 9 : 4), TILES[(i * 3 + 1) % 4], 0.72, new THREE.Matrix4().compose(at, q, new THREE.Vector3(1, 1, 1)));
+    b.add(new THREE.CylinderGeometry(size * 0.85, size, (L / n) * 1.1, detail === 'near' && !coarse ? 9 : 4), TILES[(i * 3 + 1) % 4], 0.72, new THREE.Matrix4().compose(at, q, new THREE.Vector3(1, 1, 1)));
   }
 }
 
@@ -392,8 +403,8 @@ function hipRoof(b: Builder, W: number, D: number, rise: number, detail: Detail)
 
 // ---------- casas ----------
 
-const PLASTER = '#f6dcb0';
-const plaster = (h: number): Paint => (p, _n, out) => out.set('#d8b080').lerp(C(PLASTER), clamp01((p.y + h / 2) / (h * 0.5) + 0.1));
+const PLASTER = '#ffd99c';
+const plaster = (h: number): Paint => (p, _n, out) => out.set('#dda868').lerp(C(PLASTER), clamp01((p.y + h / 2) / (h * 0.5) + 0.1));
 
 const arch = (w: number, h: number): THREE.Shape => {
   const s = new THREE.Shape();
@@ -447,6 +458,8 @@ function quoins(b: Builder, w: number, h: number, d: number, seed: number, loose
 function ivy(b: Builder, path: number[][], count: number, seed: number): void {
   const r = rng(seed);
   const dir = new THREE.Vector3();
+  const big = coarse ? 1.45 : 1;
+  if (coarse) count = Math.ceil(count / 2);
   for (let i = 0; i < count; i++) {
     const f = (i / count) * (path.length - 1);
     const k = Math.floor(f);
@@ -456,7 +469,7 @@ function ivy(b: Builder, path: number[][], count: number, seed: number): void {
     const x = a[0] + (c[0] - a[0]) * t + (r() - 0.5) * 2 * w;
     const y = a[1] + (c[1] - a[1]) * t + (r() - 0.5) * 2 * w;
     dir.set((r() - 0.5) * 0.7, 0.25 + (r() - 0.5) * 0.5, 1);
-    leafAt(b, x, y, 0.12 + r() * 0.22, dir, 0.27 + r() * 0.15, 0.35 + r() * 0.45, (r() - 0.5) * 1.4);
+    leafAt(b, x, y, 0.12 + r() * 0.22, dir, (0.27 + r() * 0.15) * big, 0.35 + r() * 0.45, (r() - 0.5) * 1.4, coarse);
   }
 }
 
@@ -468,13 +481,14 @@ function vineRoof(b: Builder, w: number, d: number, leaves: number, bunches: num
   const nz = Math.ceil(d / 0.95);
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++)
     b.add(sphere(7, 4), (_p, n, out) => out.copy(DEEP).lerp(MID, clamp01(n.y * 0.6 + 0.15)), 0.9, mat(((i + 0.5) / nx - 0.5) * w, 0.12, ((j + 0.5) / nz - 0.5) * d, 0, 0, 0, 0.62, 0.26, 0.62));
+  if (coarse) leaves = Math.ceil(leaves / 2);
   for (let i = 0; i < leaves; i++) {
     const x = (r() - 0.5) * (w + 0.5);
     const z = (r() - 0.5) * (d + 0.5);
     const e = Math.max(Math.abs(x) / (w / 2), Math.abs(z) / (d / 2));
     const rim = e > 0.88;
     dir.set(rim ? x / w : (r() - 0.5) * 0.6, rim ? 0.25 : 1, rim ? z / d + 0.1 : 0.3 + (r() - 0.5) * 0.6);
-    leafAt(b, x, rim ? 0.05 + (r() - 0.7) * 0.5 : 0.36 + r() * 0.12, z, dir, 0.3 + r() * 0.14, 0.4 + r() * 0.4, (r() - 0.5) * 1.6);
+    leafAt(b, x, rim ? 0.05 + (r() - 0.7) * 0.5 : 0.36 + r() * 0.12, z, dir, (0.3 + r() * 0.14) * (coarse ? 1.4 : 1), 0.4 + r() * 0.4, (r() - 0.5) * 1.6, coarse);
   }
   for (let i = 0; i < bunches; i++) {
     const front = i % 3 !== 2;
@@ -624,7 +638,7 @@ export const HUB = { y: 9.6, z: 3.55 };
 
 export function windmill(b: Builder): void {
   const R = (y: number) => 3.35 - 0.125 * y;
-  b.add(new THREE.LatheGeometry(V2([[R(0) + 0.12, -0.6], [R(0), 0.2], [R(4), 4], [R(8.6), 8.6]]), 32), (p, _n, out) => out.set('#d8b080').lerp(C(PLASTER), clamp01(p.y / 3 + 0.15)), 0.88);
+  b.add(new THREE.LatheGeometry(V2([[R(0) + 0.12, -0.6], [R(0), 0.2], [R(4), 4], [R(8.6), 8.6]]), 32), (p, _n, out) => out.set('#dda868').lerp(C(PLASTER), clamp01(p.y / 3 + 0.15)), 0.88);
   const r = rng(8);
   for (let i = 0; i < 46; i++) {
     const a = r() * 6.283;

@@ -27,8 +27,6 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
   const group = new THREE.Group();
   const r = rng(808);
   const chunks = new Chunks();
-  /** peças cuja sombra vem de caixas simples */
-  const solid = new Chunks();
   const moving: ((t: number, eye: THREE.Vector3) => void)[] = [];
   const high = quality === 'high';
   const [hamlet, mill, vineyard] = track.data.landmarks;
@@ -65,7 +63,7 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
   group.add(createGround(height, wheat, field));
 
   // ---------- pista ----------
-  const road = createRoad(track, { color: '#cfa48a', dash: false, sand: 0, edge: [0.72, 0.52, 0.42], dapple: 0.5 });
+  const road = createRoad(track, { color: '#d6a07c', dash: false, sand: 0, edge: [0.72, 0.52, 0.42], dapple: 0.5 });
   group.add(road.mesh);
   moving.push((t) => (road.time.value = t));
   addCurbs(
@@ -124,6 +122,18 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
   scatterLod(group, (b) => T.fence(b, 'near'), (b) => T.fence(b, 'far'), rails, 30, 16, moving, true);
 
   // ---------- construções ----------
+  /** Construção com duas versões, trocadas a `reach` metros. A sombra vem de `shadowOnly`. */
+  const building = (x: number, z: number, m: THREE.Matrix4, reach: number, draw: (b: Builder) => void) => {
+    const [near, far] = [new Builder(), new Builder()];
+    near.at(m, () => draw(near));
+    T.fromAfar(() => far.at(m, () => draw(far)));
+    const [a, c] = [near.mesh(false), far.mesh(false)];
+    group.add(a, c);
+    moving.push((_t, eye) => {
+      a.visible = Math.hypot(x - eye.x, z - eye.z) < reach;
+      c.visible = !a.visible;
+    });
+  };
   /** As construções têm muitas pedrinhas e telhas; a sombra delas sai de umas poucas caixas invisíveis. */
   const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   const shadowOnly = (m: THREE.Matrix4, boxes: number[][]) => {
@@ -134,9 +144,7 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
     group.add(mesh);
   };
   {
-    const b = new Builder();
-    b.at(mat(houseAt.x, height(houseAt.x, houseAt.z) - 0.05, houseAt.z, 0, houseYaw, 0), () => T.farmhouse(b));
-    group.add(b.mesh(false));
+    building(houseAt.x, houseAt.z, mat(houseAt.x, height(houseAt.x, houseAt.z) - 0.05, houseAt.z, 0, houseYaw, 0), high ? 42 : 26, T.farmhouse);
     shadowOnly(mat(houseAt.x, 0, houseAt.z, 0, houseYaw, 0), [[-2.2, 3.4, 0, 12, 6.2, 8], [-2.2, 7.2, 0, 7, 1.6, 4], [-3.5, 8.6, 0, 4.4, 3.4, 4.4], [4.6, 3.5, 1.4, 6.8, 2, 8], [4.6, 1.8, -0.4, 6, 3.4, 4], [10.2, 4.1, 2.6, 5, 0.6, 5.6], [1.5, 0.6, 10.1, 22, 1, 0.8]]);
   }
   {
@@ -158,7 +166,7 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
   // povoado: quatro casas em volta do poço
   for (const [dx, dz, w, h, d, yaw] of [[-8, 6, 7.5, 3.7, 5.6, 0.25], [7.5, 7, 7, 5.8, 5.6, -0.3], [-7, -8, 7, 5.6, 5.6, 0.5], [8.5, -7, 8, 3.7, 5.6, -0.45]]) {
     const [x, z] = [hamlet.x + dx, hamlet.z + dz];
-    solid.prop(x, z, yaw, 1, (b) => T.cottage(b, w, h, d, Math.round(w * 10 + dx)), 0.3);
+    building(x, z, mat(x, 0.3, z, 0, yaw, 0), high ? 38 : 24, (b) => T.cottage(b, w, h, d, Math.round(w * 10 + dx)));
     shadowOnly(mat(x, 0.3, z, 0, yaw, 0), [[0, h / 2, 0, w, h, d], [0, h + 0.3, 0, w + 0.8, 0.6, d + 0.8], [0, h + 1, 0, w * 0.6, 0.9, d * 0.5]]);
   }
   chunks.prop(hamlet.x, hamlet.z, 0.4, 1, T.well, 0.35);
@@ -184,7 +192,7 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
   {
     const p = track.at(4);
     const yaw = Math.atan2(-p.tx, -p.tz);
-    solid.prop(p.x, p.z, yaw, 1, (b) => T.vineGate(b, GATE_X));
+    building(p.x, p.z, mat(p.x, 0, p.z, 0, yaw, 0), high ? 34 : 22, (b) => T.vineGate(b, GATE_X));
     shadowOnly(mat(p.x, 0, p.z, 0, yaw, 0), [[-GATE_X, 3.6, 0, 1.8, 7.2, 1.8], [GATE_X, 3.6, 0, 1.8, 7.2, 1.8], [0, 7.9, 0, GATE_X * 2 + 3, 0.9, 2.4], [0, 9.3, 1.4, 8.8, 3.1, 0.6]]);
     const sign = createSign(track.data.name.toUpperCase(), '#fff3d6', '#7a2f63');
     sign.position.set(p.x - p.tx * 0.9, 0, p.z - p.tz * 0.9);
@@ -211,7 +219,7 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
     for (let x = vineyard.x - 24; x < vineyard.x + 9; x += T.VINE) if (field(x, z) > 14 && field(x + T.VINE, z) > 14) addVine(span(x, z, x + T.VINE, z, T.VINE));
   }
   for (const m of vines) busy.push([m.elements[12], m.elements[14], 1.5]);
-  scatterLod(group, (b) => T.vine(b, 'near'), (b) => T.vine(b, 'far'), vines, 15, high ? 11 : 5, moving, true);
+  scatterLod(group, (b) => T.vine(b, 'near'), (b) => T.vine(b, 'far'), vines, 15, high ? 9 : 5, moving, true);
   // encostas plantadas ao longe
   const slopes: THREE.Matrix4[] = [];
   for (const [cx, cz, w, d, turn] of [[52, 178, 46, 34, 0.5], [150, 176, 50, 26, 0.1], [-22, 112, 40, 34, -0.5], [100, -22, 56, 30, -0.1], [246, 92, 40, 40, 1.2], [10, 20, 34, 30, 0.9]]) {
@@ -352,7 +360,6 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
   moving.push(motes.update);
 
   chunks.addTo(group);
-  solid.addTo(group, false);
   const sky = createSunset();
   moving.push((_t, eye) => sky.dome.position.set(eye.x, 0, eye.z));
   return { group, curb: CURB, haze: HAZE, sky, update: (t, eye) => moving.forEach((fn) => fn(t, eye)) };
@@ -393,7 +400,7 @@ function createGround(height: (x: number, z: number) => number, wheat: (x: numbe
   full.computeVertexNormals();
 
   const surf = surfaceTexture(256, noiseCanvas(256, [96, 48, 24, 8], 3), 1.3);
-  const m = new THREE.MeshStandardMaterial({ color: '#9aae2e', roughness: 0.95 });
+  const m = new THREE.MeshStandardMaterial({ color: '#93a528', roughness: 0.95 });
   m.userData.textures = [surf];
   m.onBeforeCompile = (s) => {
     s.uniforms.surf = { value: surf };
