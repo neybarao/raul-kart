@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { Driver } from '../data/drivers';
 import { Builder, ellipsoid, mat, rng, sdfGeometry, smin, toyMaterial, tube, type Paint } from './toy';
 import { STEERING } from './kartModel';
-import { pilotAsset, pilotMaterial, type PilotAsset } from './pilotModel';
+import { pilotAsset, pilotMaterial, type Face, type PilotAsset } from './pilotModel';
 
 const HEAD_Y = 1.4;
 const NECK_Z = -0.27;
@@ -16,7 +16,9 @@ export interface DriverModel {
   root: THREE.Group;
   head: THREE.Group;
   arms: { mesh: THREE.Mesh; side: number }[];
-  setLaugh(on: boolean): void;
+  setFace(face: Face): void;
+  /** olhar (-1 a 1: esquerda/direita do piloto, baixo/cima) e pálpebra (0 aberta, 1 fechada) */
+  setEyes(x: number, y: number, blink: number): void;
   /** o braço esquerdo é o direito espelhado */
   mirrored?: boolean;
 }
@@ -326,7 +328,8 @@ function createSheetDriver(a: PilotAsset): DriverModel {
   });
   const model: DriverModel = {
     root, head, arms, mirrored: true,
-    setLaugh: (on) => (on ? face.userData.laugh.value.copy(a.laugh) : face.userData.laugh.value.set(0, 0)),
+    setFace: (f) => face.setFace(f),
+    setEyes: (x, y, blink) => face.setEyes(x, y, blink),
   };
   poseArms(model, 0);
   return model;
@@ -381,30 +384,47 @@ export function createDriver(d: Driver): DriverModel {
   });
   const model: DriverModel = {
     root, head, arms,
-    setLaugh: (on) => {
-      laugh.visible = on;
-      smile.visible = !on;
+    setFace: (f) => {
+      laugh.visible = f === 'laugh' || f === 'wow';
+      smile.visible = !laugh.visible;
     },
+    setEyes: () => {},
   };
   poseArms(model, 0);
   return model;
 }
 
 const target = new THREE.Vector3();
+const ORIGIN = new THREE.Vector3();
 const up = new THREE.Vector3(0, 1, 0);
 const look = new THREE.Matrix4();
 
-/** Mãos coladas no volante: cada braço aponta e estica até a pegada. `turn` é o giro do volante. */
-export function poseArms(m: DriverModel, turn: number): void {
+const raised = new THREE.Vector3();
+const spin = new THREE.Quaternion();
+const axis = new THREE.Vector3(0, 0, 1);
+
+/**
+ * Mãos no volante: cada braço aponta e estica até a pegada. `turn` é o giro do volante.
+ * `cheer` de 0 a 1 solta as mãos e levanta os braços; `wave` balança os punhos no ar.
+ */
+export function poseArms(m: DriverModel, turn: number, cheer = 0, wave = 0): void {
   for (const { mesh, side } of m.arms) {
     const a = turn + (side > 0 ? 0.15 : Math.PI - 0.15);
     const r = STEERING.radius;
     const px = Math.cos(a) * r;
     const py = Math.sin(a) * r;
     // plano do volante inclinado em X
-    target.set(px, STEERING.y + py * Math.cos(STEERING.tilt), STEERING.z + py * Math.sin(STEERING.tilt));
-    look.lookAt(target, mesh.position, up);
-    mesh.quaternion.setFromRotationMatrix(look);
-    mesh.scale.set(m.mirrored ? side : 1, 1, target.distanceTo(mesh.position));
+    target.set(px, STEERING.y + py * Math.cos(STEERING.tilt), STEERING.z + py * Math.sin(STEERING.tilt)).sub(mesh.position);
+    let reach = target.length();
+    if (cheer > 0) {
+      raised.set(side * (0.62 + wave * 0.1), 0.74 + side * wave * 0.12, 0.34).normalize();
+      target.divideScalar(reach).lerp(raised, cheer).normalize();
+      reach += (0.52 - reach) * cheer;
+      target.multiplyScalar(reach);
+    }
+    look.lookAt(target, ORIGIN, up);
+    // a mão acompanha o giro do aro
+    mesh.quaternion.setFromRotationMatrix(look).multiply(spin.setFromAxisAngle(axis, turn * 0.8 * (1 - cheer)));
+    mesh.scale.set(m.mirrored ? side : 1, 1, reach);
   }
 }

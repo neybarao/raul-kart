@@ -7,6 +7,7 @@ import type { Track } from '../game/track';
 import { createDriver, poseArms, type DriverModel } from './driverModel';
 import { createBubble, createFlames, flameTime, glowTexture, Particles, Pickups } from './effects';
 import { createKart, type KartModel } from './kartModel';
+import { Mood } from './mood';
 import { createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
@@ -35,6 +36,9 @@ interface Actor {
   roll: number;
   squash: number;
   happy: number;
+  mood: Mood;
+  /** colocação no quadro anterior */
+  place: number;
 }
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -97,7 +101,7 @@ export class Stage {
   private pickups: Pickups | null = null;
   private actors: Actor[] = [];
   private readonly models = new Map<string, { kart: KartModel; driver: DriverModel }>();
-  private preview: { id: string; node: THREE.Group; driver: DriverModel; since: number } | null = null;
+  private preview: { id: string; node: THREE.Group; driver: DriverModel; since: number; mood: Mood } | null = null;
   private camYaw = 0;
   private camKick = 0;
   private shift = 0;
@@ -220,7 +224,7 @@ export class Stage {
       blob.position.y = 0.1;
       root.add(kart.root, blob);
       this.scene.add(root);
-      return { kart, driver, flames, bubble, blob, root, px: k.x, pz: k.z, py: 0, ph: k.heading, spin: 0, lastSpeed: 0, pitch: 0, roll: 0, squash: 0, happy: 0 };
+      return { kart, driver, flames, bubble, blob, root, px: k.x, pz: k.z, py: 0, ph: k.heading, spin: 0, lastSpeed: 0, pitch: 0, roll: 0, squash: 0, happy: 0, mood: new Mood(), place: 0 };
     });
     this.pickups = new Pickups(race.pickups);
     this.scene.add(this.pickups.group);
@@ -260,6 +264,7 @@ export class Stage {
     const t = this.tmp.set(k.x + Math.sign(k.lat) * -Math.cos(k.heading), 0.7, k.z + Math.sign(k.lat) * Math.sin(k.heading));
     this.particles.burst(t, GOLD, 8, 3.4, 0.24, 0.4, 5);
     this.actors[k.index].squash = 1;
+    this.actors[k.index].mood.startle();
   }
 
   confetti(k: Kart): void {
@@ -278,6 +283,11 @@ export class Stage {
   renderRace(race: Race, alpha: number, dt: number): void {
     this.time += dt;
     flameTime.value = this.time;
+    race.ranking().forEach((k, place) => {
+      const a = this.actors[k.index];
+      if (race.time > 6 && place > a.place && !k.finished) a.mood.overtaken();
+      a.place = place;
+    });
     race.karts.forEach((k, i) => this.poseActor(this.actors[i], k, alpha, dt, race));
     this.pickups?.update(this.time, dt);
     this.particles.update(dt);
@@ -326,13 +336,16 @@ export class Stage {
     // o volante gira no próprio plano; visto pelo piloto, direita = sentido horário
     const wheelTurn = k.steer * 0.7;
     a.kart.steering.rotation.z = wheelTurn;
-    poseArms(a.driver, wheelTurn);
 
     a.happy = Math.max(0, a.happy - dt);
     const joy = a.happy > 0 || k.boosting || k.finished;
-    a.driver.setLaugh(joy);
+    const m = a.mood;
+    m.update(dt, { steer: k.steer, joy, flying: k.y > 0.35, countdown: -race.time, finished: k.finished });
+    a.driver.setFace(m.face);
+    a.driver.setEyes(m.lookX, m.lookY, m.blink);
+    poseArms(a.driver, wheelTurn, m.cheer, Math.sin(this.time * 9 + k.index));
     a.driver.head.rotation.set(
-      joy ? -0.08 : 0,
+      m.face === 'sad' ? 0.1 : joy ? -0.08 : 0,
       lerp(a.driver.head.rotation.y, -k.steer * 0.42 + (k.finished ? Math.sin(this.time * 2) * 0.35 : 0), ease),
       lerp(a.driver.head.rotation.z, k.steer * 0.12, ease),
     );
@@ -417,15 +430,18 @@ export class Stage {
       const node = new THREE.Group();
       node.add(kart.root);
       this.garage.add(node);
-      this.preview = { id: d.id, node, driver, since: this.time };
+      this.preview = { id: d.id, node, driver, since: this.time, mood: new Mood() };
     }
-    const { node, driver, since } = this.preview;
+    const { node, driver, since, mood } = this.preview;
     const t = this.time - since;
     node.rotation.y = -0.55 + (this.reducedMotion ? 0 : Math.sin(this.time * 0.5) * 0.45);
     const hop = Math.max(0, 1 - t * 2.4);
     node.position.y = this.reducedMotion ? 0 : Math.sin((1 - hop) * Math.PI) * 0.35 * (hop > 0 ? 1 : 0);
-    const joy = t < 1.6;
-    driver.setLaugh(joy);
+    // escolhido, comemora de braços para cima e depois volta para o volante
+    mood.update(dt, { steer: 0, joy: false, flying: false, countdown: 0, finished: t < 1.6 });
+    driver.setFace(mood.face);
+    driver.setEyes(mood.lookX, mood.lookY, mood.blink);
+    poseArms(driver, 0, mood.cheer, this.reducedMotion ? 0 : Math.sin(this.time * 9));
     driver.head.rotation.set(0, Math.sin(this.time * 0.9) * 0.18, Math.sin(this.time * 1.3) * 0.05);
 
     const w = innerWidth;
