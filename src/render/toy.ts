@@ -230,6 +230,41 @@ export function sdfGeometry(f: Sdf, min: [number, number, number], max: [number,
   return g;
 }
 
+/** Superfície fechada em `v` a partir de uma função; as normais ficam contínuas e sempre para fora. */
+export function surface(nu: number, nv: number, f: (u: number, v: number, out: THREE.Vector3) => void): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const idx: number[] = [];
+  const p = new THREE.Vector3();
+  for (let i = 0; i <= nu; i++)
+    for (let j = 0; j < nv; j++) {
+      f(i / nu, j / nv, p);
+      pos.push(p.x, p.y, p.z);
+    }
+  for (let i = 0; i < nu; i++)
+    for (let j = 0; j < nv; j++) {
+      const a = i * nv + j;
+      const b = i * nv + ((j + 1) % nv);
+      idx.push(a, b, a + nv, b, b + nv, a + nv);
+    }
+  let volume = 0;
+  const [a, b, d] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < idx.length; i += 3) {
+    a.fromArray(pos, idx[i] * 3);
+    b.fromArray(pos, idx[i + 1] * 3);
+    d.fromArray(pos, idx[i + 2] * 3);
+    volume += a.dot(b.cross(d));
+  }
+  if (volume < 0) for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Seno ou cosseno "quadrado": com n = 2 é um círculo; quanto maior, mais reto o lado. */
+export const squircle = (c: number, n: number): number => Math.sign(c) * Math.abs(c) ** (2 / n);
+
 /** Tubo por uma lista de pontos. */
 export function tube(points: [number, number, number][], radius: number, seg = 10, sides = 8, closed = false): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)), closed);

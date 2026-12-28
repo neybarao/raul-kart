@@ -1,19 +1,25 @@
 // KartBase: a mesma malha para os 8 karts. Só mudam cores, pintura do capô e emblema.
-// Medidas em metros, tiradas uma única vez da folha do kart do Raul. Frente = +Z, chão = y 0.
+// Medidas em metros, tiradas da folha do kart do Raul (vistas de lado e de cima). A traseira e a altura do
+// encosto seguem a tela de corrida (ui-03), que mostra a camisa do piloto. Frente = +Z, chão = y 0.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { Driver } from '../data/drivers';
-import { Builder, extrude, mat, rbox, sdfGeometry, smin, softEdges, starShape, toyMaterial, tube, type Sdf } from './toy';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { Builder, extrude, mat, rbox, sdfGeometry, smin, softEdges, squircle, starShape, surface, toyMaterial, tube } from './toy';
 
 const TIRE = '#2b2829';
 const DARK = '#393536';
 const RIM = '#f3e2c4';
+const CREAM = '#f6e6c8';
+/** plástico fosco, com brilho largo e suave como na folha */
+const SHINE = 0.5;
 
-const WHEEL_R = 0.31;
-const WHEELS: [number, number, number][] = [
-  [0.64, WHEEL_R, 0.74], [-0.64, WHEEL_R, 0.74], [0.66, WHEEL_R, -0.8], [-0.66, WHEEL_R, -0.8],
+const WHEEL_R = 0.315;
+/** centro da roda e largura do pneu: os de trás são mais largos */
+const WHEELS: [number, number, number, number][] = [
+  [0.69, WHEEL_R, 0.74, 0.33], [-0.69, WHEEL_R, 0.74, 0.33], [0.735, WHEEL_R, -0.8, 0.42], [-0.735, WHEEL_R, -0.8, 0.42],
 ];
-export const STEERING = { y: 0.99, z: 0.33, tilt: 0.86, radius: 0.2 };
+export const STEERING = { y: 1.0, z: 0.33, tilt: 0.74, radius: 0.24 };
 
 const box = (w: number, h: number, d: number, r: number, seg = 1) => new RoundedBoxGeometry(w, h, d, seg, r);
 
@@ -25,93 +31,203 @@ function once(key: string, make: () => THREE.BufferGeometry): THREE.BufferGeomet
   return g;
 }
 
-// capô: bico baixo e largo que sobe até a coluna do volante
-const hoodTop = (z: number) => 0.4 + 0.36 * Math.sin(Math.min(1, Math.max(0, (1.27 - z) / 0.75)) * Math.PI * 0.5);
-const hoodSdf: Sdf = (x, y, z) => {
-  const top = hoodTop(z) - x * x * 0.55;
-  const half = 0.36 - (z - 0.55) * 0.02;
-  const mid = (top + 0.2) / 2;
-  return rbox(x, y - mid, z - 0.86, half, (top - 0.2) / 2, 0.42, 0.13);
+/** Caixa macia, com `bend` para entortar os vértices antes de calcular as normais. */
+const soft = (key: string, w: number, h: number, d: number, r: number, seg: number, bend?: (p: THREE.Vector3) => void) =>
+  once(key, () => {
+    const g = new RoundedBoxGeometry(w, h, d, seg, r);
+    g.deleteAttribute('uv');
+    g.deleteAttribute('normal');
+    const m = mergeVertices(g, 1e-4);
+    const p = m.getAttribute('position');
+    const v = new THREE.Vector3();
+    if (bend) for (let i = 0; i < p.count; i++) {
+      bend(v.fromBufferAttribute(p, i));
+      p.setXYZ(i, v.x, v.y, v.z);
+    }
+    m.computeVertexNormals();
+    return m;
+  });
+
+const TAU = Math.PI * 2;
+
+// Capô e tampa traseira: z, meia largura e altura do topo, da ponta para o meio do kart
+type Station = [z: number, half: number, top: number];
+const HOOD: Station[] = [
+  [1.29, 0.37, 0.4], [1.24, 0.4, 0.51], [1.16, 0.41, 0.605], [1.06, 0.41, 0.685], [0.96, 0.4, 0.74], [0.86, 0.385, 0.78], [0.75, 0.36, 0.81], [0.65, 0.335, 0.825], [0.57, 0.32, 0.8],
+];
+const TRUNK: Station[] = [
+  [-1.23, 0.42, 0.44], [-1.2, 0.44, 0.52], [-1.13, 0.45, 0.6], [-1.04, 0.45, 0.665], [-0.94, 0.45, 0.71], [-0.84, 0.44, 0.735], [-0.72, 0.42, 0.74],
+];
+
+const at = (rows: Station[], k: number, t: number): number => {
+  const x = Math.min(0.9999, Math.max(0, t)) * (rows.length - 1);
+  const i = Math.floor(x);
+  const f = x - i;
+  const p = (j: number) => rows[Math.min(rows.length - 1, Math.max(0, j))][k];
+  return p(i) + 0.5 * f * (p(i + 1) - p(i - 1) + f * (2 * p(i - 1) - 5 * p(i) + 4 * p(i + 1) - p(i + 2) + f * (3 * (p(i) - p(i + 1)) + p(i + 2) - p(i - 1))));
 };
 
-function hoodGeometry(): THREE.BufferGeometry {
-  return once('hood', () => {
-    const g = sdfGeometry(hoodSdf, [-0.45, 0.1, 0.36], [0.45, 0.9, 1.36], 0.045);
+/** Casca abaulada; o desenho do capô acompanha a largura e o comprimento da peça. */
+function shellGeometry(key: string, rows: Station[], bottom: number): THREE.BufferGeometry {
+  return once(key, () => {
+    const NU = 22;
+    const NV = 32;
+    const cap = 0.06;
+    const inner = (u: number) => Math.min(1, Math.max(0, (u - cap) / (1 - 2 * cap)));
+    const g = surface(NU, NV, (u, v, o) => {
+      const t = inner(u);
+      const shut = u <= 0 || u >= 1 ? 0 : 1;
+      const half = at(rows, 1, t);
+      const top = at(rows, 2, t);
+      const mid = bottom + (top - bottom) * 0.3;
+      const c = squircle(Math.cos(v * TAU), 3);
+      const s = squircle(Math.sin(v * TAU), 3);
+      o.set(half * c * shut, mid + (s > 0 ? top - mid : mid - bottom) * s * shut, at(rows, 0, t));
+    });
     const p = g.getAttribute('position');
     const uv = new Float32Array(p.count * 2);
+    const way = Math.sign(rows[0][0]);
     for (let i = 0; i < p.count; i++) {
-      uv[i * 2] = 0.5 - p.getX(i) / 0.8;
-      // desenrola a frente inclinada para o desenho não esticar no bico
-      uv[i * 2 + 1] = (1.34 - p.getZ(i) + (0.8 - p.getY(i)) * -0.55 + 0.22) / 0.95;
+      const t = inner(Math.floor(i / NV) / NU);
+      uv[i * 2] = 0.5 - way * (p.getX(i) / at(rows, 1, t)) * 0.46;
+      uv[i * 2 + 1] = 0.02 + t * 0.96;
     }
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     return g;
   });
 }
 
-const fender = (key: string, z: number, w: number) =>
+/** Ponto e inclinação do topo da peça em `t`, para pousar o emblema. */
+function perch(rows: Station[], t: number): { y: number; z: number; slope: number } {
+  const e = 0.04;
+  const dz = at(rows, 0, t + e) - at(rows, 0, t - e);
+  const dy = at(rows, 2, t + e) - at(rows, 2, t - e);
+  return { y: at(rows, 2, t), z: at(rows, 0, t), slope: Math.atan2(dy, Math.abs(dz)) };
+}
+
+/** Ponta arredondada de uma peça varrida: 0 na ponta, 1 no corpo. */
+const tip = (u: number, k: number) => {
+  const d = Math.min(1, Math.min(u, 1 - u) / k);
+  return Math.sqrt(Math.max(0, 1 - (1 - d) * (1 - d)));
+};
+// mais anéis nas pontas, onde a curva fecha
+const dense = (u: number) => u - Math.sin(u * TAU) / TAU * 0.75;
+
+/** Para-lama: arco grosso em volta da roda, de `from` a `to` (0 = topo, positivo = frente). */
+const fender = (key: string, half: number, from: number, to: number) =>
   once(key, () =>
-    sdfGeometry(
-      (x, y, zz) => {
-        // arco grosso sobre a roda, com pontas arredondadas
-        const r = Math.hypot(y - WHEEL_R, zz);
-        const ang = Math.min(1.32, Math.max(-1.32, Math.atan2(zz, y - WHEEL_R)));
-        const dy = y - WHEEL_R - Math.cos(ang) * 0.42;
-        const dz = zz - Math.sin(ang) * 0.42;
-        const radial = r > 0 && Math.abs(Math.atan2(zz, y - WHEEL_R)) < 1.32 ? Math.abs(r - 0.42) : Math.hypot(dy, dz);
-        return Math.hypot(Math.max(radial - 0.005, 0), Math.max(Math.abs(x) - w + 0.02, 0)) - 0.05;
-      },
-      [-w - 0.08, 0.3, -0.5], [w + 0.08, 0.84, 0.5], 0.052,
-    ).translate(0, 0, z),
+    surface(26, 18, (u0, v, o) => {
+      const u = dense(u0);
+      const a = from + (to - from) * u;
+      const s = tip(u, 0.09);
+      const r = 0.4 + 0.055 * s * squircle(Math.sin(v * TAU), 2.6);
+      o.set(half * s ** 0.7 * squircle(Math.cos(v * TAU), 3), Math.cos(a) * r, Math.sin(a) * r);
+    }),
   );
 
-const bumperGeo = (key: string, w: number, h: number, bend: number) =>
+const bumperGeo = (key: string, half: number, h: number, d: number, bend: number) =>
   once(key, () =>
-    sdfGeometry((x, y, z) => rbox(x, y, z + bend * x * x, w, h, 0.095, 0.085) * 0.85, [-w - 0.06, -h - 0.06, -0.55], [w + 0.06, h + 0.06, 0.16], 0.046),
+    surface(26, 18, (u0, v, o) => {
+      const u = dense(u0);
+      const x = (u * 2 - 1) * half;
+      const s = tip(u, 0.1);
+      const c = squircle(Math.cos(v * TAU), 3) * d * s ** 0.8;
+      o.set(x, squircle(Math.sin(v * TAU), 3) * h * s ** 0.6, c - bend * x * x);
+    }),
   );
 
+const lean = (y: number) => (y - 0.6) * 0.24;
 const seatShell = () =>
   once('seat', () =>
     sdfGeometry(
       (x, y, z) => {
-        // encosto inclinado + base, com o miolo escavado
-        const lean = (y - 0.5) * 0.24;
-        const back = rbox(x, y - 0.86, z + 0.52 + lean, 0.36 - Math.max(0, y - 0.8) * 0.12, 0.42, 0.085, 0.085);
-        const base = rbox(x, y - 0.46, z + 0.24, 0.4, 0.13, 0.36, 0.1);
-        const wings = rbox(Math.abs(x) - 0.35, y - 0.62 - Math.max(0, -z - 0.2) * 0.5, z + 0.32, 0.065, 0.14, 0.26, 0.06);
-        const carve = rbox(x, y - 0.95, z + 0.36 + lean, 0.27, 0.46, 0.11, 0.06);
-        return Math.max(smin(smin(back, base, 0.1), wings, 0.1), -carve);
+        // encosto inclinado e base, com o miolo escavado
+        const back = rbox(x, y - 0.74, z + 0.53 + lean(y), 0.39 - Math.max(0, y - 0.72) * 0.2, 0.35, 0.07, 0.065);
+        const base = rbox(x, y - 0.5, z + 0.24, 0.41, 0.11, 0.35, 0.09);
+        const carve = rbox(x, y - 0.8, z + 0.36 + lean(y), 0.315, 0.22, 0.13, 0.06);
+        return Math.max(smin(back, base, 0.08), -carve);
       },
-      [-0.5, 0.28, -0.86], [0.5, 1.34, 0.18], 0.056,
+      [-0.48, 0.34, -0.86], [0.48, 1.16, 0.2], 0.05,
     ),
   );
+
+// borda do banco: sai da frente do assento, sobe pelas laterais e contorna o encosto
+const RIM_HALF: [number, number, number][] = [
+  [0.385, 0.6, 0.1], [0.405, 0.655, 0.0], [0.415, 0.69, -0.15], [0.415, 0.76, -0.32], [0.41, 0.87, -0.47], [0.39, 0.98, -0.575], [0.335, 1.07, -0.625], [0.22, 1.11, -0.645], [0, 1.12, -0.65],
+];
+const seatRim = () =>
+  once('seatRim', () => {
+    const all = [...RIM_HALF, ...RIM_HALF.slice(0, -1).reverse().map(([x, y, z]) => [-x, y, z] as [number, number, number])];
+    const curve = new THREE.CatmullRomCurve3(all.map((p) => new THREE.Vector3(...p)));
+    const t = new THREE.Vector3();
+    const side = new THREE.Vector3();
+    const up = new THREE.Vector3();
+    const out = new THREE.Vector3();
+    return surface(44, 12, (u0, v, o) => {
+      const u = Math.min(0.99999, Math.max(0, u0));
+      const k = tip(u0, 0.035);
+      curve.getPointAt(u, o);
+      curve.getTangentAt(u, t);
+      out.set(0, 0.85, 0).sub(o).setZ(0).normalize().negate();
+      side.crossVectors(t, out).normalize();
+      up.crossVectors(side, t);
+      o.addScaledVector(side, Math.cos(v * TAU) * 0.062 * k).addScaledVector(up, Math.sin(v * TAU) * 0.055 * k);
+    });
+  });
+
+/** Lateral do banco: fecha o vão entre a borda e o assento. */
+const seatWing = () =>
+  once('seatWing', () => {
+    const top = (z: number) => {
+      let y = RIM_HALF[0][1];
+      for (let i = 1; i < 6; i++) {
+        const [, y1, z1] = RIM_HALF[i - 1];
+        const [, y2, z2] = RIM_HALF[i];
+        if (z <= z1) y = y1 + ((y2 - y1) * Math.min(1, (z1 - z) / (z1 - z2)));
+      }
+      return y;
+    };
+    return surface(18, 14, (u, v, o) => {
+      const z = 0.1 - u * 0.68;
+      const k = tip(u, 0.06);
+      const mid = (0.45 + top(z)) / 2;
+      o.set(squircle(Math.cos(v * TAU), 4) * 0.045 * k, mid + squircle(Math.sin(v * TAU), 5) * (top(z) - mid) * (0.3 + 0.7 * k), z);
+    });
+  });
 
 function wheelGeometry(): THREE.BufferGeometry {
   return once('wheel', () => {
     const b = new Builder();
-    const profile = [
-      [0.17, -0.135], [0.25, -0.15], [0.29, -0.135], [0.31, -0.085], [0.315, 0], [0.31, 0.085], [0.29, 0.135], [0.25, 0.15], [0.17, 0.135],
-    ].map(([r, y]) => new THREE.Vector2(r, y));
-    const side = mat(0, 0, 0, 0, 0, Math.PI / 2);
-    b.at(side, () => {
-      b.add(new THREE.LatheGeometry(profile, 20), TIRE, 0.82);
-      // gomos do pneu
-      for (let i = 0; i < 13; i++) {
-        const a = (i / 13) * Math.PI * 2;
-        for (const y of [-0.066, 0.066]) {
-          b.add(new THREE.BoxGeometry(0.03, 0.112, 0.118), '#353132', 0.78, mat(Math.cos(a) * 0.312, y, Math.sin(a) * 0.312, 0, -a, 0));
-        }
-      }
-      for (const s of [1, -1]) {
-        b.at(mat(0, s * 0.105, 0, s < 0 ? Math.PI : 0), () => {
-          const rim = [[0, 0.03], [0.07, 0.035], [0.1, 0.0], [0.13, 0.0], [0.15, 0.045], [0.18, 0.05], [0.195, 0.02]].map(
-            ([r, y]) => new THREE.Vector2(r, y),
-          );
-          b.add(new THREE.LatheGeometry(rim.reverse(), 16), RIM, 0.45);
-          b.add(new THREE.SphereGeometry(0.06, 10, 5), RIM, 0.4, mat(0, 0.035, 0, 0, 0, 0, 1, 0.7, 1));
-        });
-      }
+    // pneu de largura 1 (a roda é escalada em X), com sulcos rasos em volta e na largura
+    const BLOCKS = 13;
+    const cuts = [-0.17, 0.17];
+    const groove = (x: number, a: number) => {
+      const ring = Math.min(...cuts.map((c) => Math.abs(x - c))) * 0.4;
+      const k = (a / TAU) * BLOCKS;
+      const across = (Math.abs(k - Math.round(k)) / BLOCKS) * TAU * WHEEL_R;
+      return Math.max(0, 1 - Math.min(ring, across) / 0.014) * (Math.abs(x) < 0.44 ? 1 : 0);
+    };
+    const outline = [
+      [-0.3, 0.17], [-0.45, 0.195], [-0.5, 0.245], [-0.475, 0.285], [-0.4, 0.305], [-0.19, 0.315], [-0.17, 0.315], [-0.15, 0.315],
+      [0.15, 0.315], [0.17, 0.315], [0.19, 0.315], [0.4, 0.305], [0.475, 0.285], [0.5, 0.245], [0.45, 0.195], [0.3, 0.17],
+    ];
+    const NA = BLOCKS * 4;
+    const tire = surface(outline.length - 1, NA, (u, v, o) => {
+      const [x, r0] = outline[Math.round(u * (outline.length - 1))];
+      // os anéis ficam juntos dos sulcos, para o corte sair fino
+      const q = v * BLOCKS;
+      const f = q - Math.floor(q + 1e-6);
+      const a = ((Math.floor(q + 1e-6) + [0, 0.1, 0.5, 0.9][Math.round(f * 4) % 4]) / BLOCKS) * TAU;
+      const r = r0 - 0.007 * groove(x, a) * (r0 > 0.29 ? 1 : 0);
+      o.set(x, Math.cos(a) * r, Math.sin(a) * r);
     });
+    const base = new THREE.Color(TIRE);
+    const deep = new THREE.Color('#171516');
+    b.add(tire, (p, _n, out) => out.copy(base).lerp(deep, groove(p.x, Math.atan2(p.z, p.y) + TAU) * 0.75), 0.78);
+    const rim = [[0.0, 0.0], [0.045, -0.002], [0.075, -0.02], [0.1, -0.075], [0.13, -0.085], [0.14, -0.02], [0.152, 0.02], [0.175, 0.026], [0.192, 0.0], [0.195, -0.06]].map(
+      ([r, y]) => new THREE.Vector2(r, y),
+    );
+    for (const s of [1, -1]) b.add(new THREE.LatheGeometry([...rim].reverse(), 18), (p, _n, out) => out.set(p.y < -0.05 && Math.hypot(p.x, p.z) < 0.16 ? '#cdb591' : RIM), 0.5, mat(s * 0.47, 0, 0, 0, 0, -s * Math.PI / 2, 1, 2.4, 1));
     return b.build();
   });
 }
@@ -122,7 +238,7 @@ function hoodTexture(d: Driver): THREE.CanvasTexture {
   cv.width = cv.height = S;
   const g = cv.getContext('2d')!;
   const k = d.kart;
-  const half = (y: number) => 118 + y * 0.09; // meia-largura do painel central
+  const half = (y: number) => 170 - y * 0.01; // meia-largura do painel central
   const band = (extra: number, color: string) => {
     g.fillStyle = color;
     g.beginPath();
@@ -260,69 +376,78 @@ export function createKart(d: Driver): KartModel {
   const k = d.kart;
   const b = new Builder();
 
-  // chassi e eixos
-  b.add(box(0.86, 0.12, 1.9, 0.05), DARK, 0.7, mat(0, 0.24, -0.03));
-  for (const z of [0.74, -0.8]) b.add(new THREE.CylinderGeometry(0.045, 0.045, 1.2, 8), DARK, 0.6, mat(0, WHEEL_R, z, 0, 0, Math.PI / 2));
+  // assoalho, longarinas e eixos
+  b.add(box(0.84, 0.08, 1.75, 0.03), DARK, 0.7, mat(0, 0.2, -0.03));
+  for (const s of [-1, 1]) b.add(tube([[s * 0.28, 0.25, 0.7], [s * 0.46, 0.25, 0.42], [s * 0.47, 0.25, -0.5], [s * 0.3, 0.27, -0.8]], 0.05, 14, 8), DARK, 0.6);
+  for (const z of [0.74, -0.8]) b.add(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 12), DARK, 0.6, mat(0, WHEEL_R, z, 0, 0, Math.PI / 2));
+
+  b.add(soft('dash', 0.6, 0.5, 0.05, 0.024, 2), k.main, SHINE, mat(0, 0.52, 0.56));
 
   // para-choques
-  b.add(bumperGeo('bf', 0.56, 0.115, 0.42), k.bumper, 0.36, mat(0, 0.28, 1.3));
-  b.add(bumperGeo('br', 0.55, 0.13, 0.3), k.bumper, 0.36, mat(0, 0.33, -1.27, 0, Math.PI, 0));
+  b.add(bumperGeo('bf', 0.56, 0.125, 0.095, 0.5), k.bumper, SHINE, mat(0, 0.27, 1.27));
+  b.add(bumperGeo('br', 0.55, 0.14, 0.095, 0.3), k.bumper, SHINE, mat(0, 0.33, -1.24, 0, Math.PI, 0));
 
-  // para-lamas
+  // para-lamas: capas curtas sobre a metade de dentro dos pneus
   for (const s of [-1, 1]) {
-    b.add(fender('ff', 0.74, 0.13), k.main, 0.36, mat(s * 0.6, 0, 0));
-    b.add(fender('fr', -0.8, 0.14), k.main, 0.36, mat(s * 0.62, 0, 0));
+    b.add(fender('ff', 0.125, -1.45, 1.1), k.main, SHINE, mat(s * 0.585, WHEEL_R - 0.02, 0.74));
+    b.add(fender('fr', 0.15, -1.15, 1.4), k.main, SHINE, mat(s * 0.605, WHEEL_R - 0.02, -0.8));
   }
 
-  // laterais: topo colorido, painel claro e faixa
+  // laterais: topo colorido e painel claro com faixa, mais baixos na frente
+  const nose = (p: THREE.Vector3) => {
+    const f = Math.max(0, p.z - 0.08);
+    if (p.y > 0) p.y -= f * f * 1.1;
+  };
   for (const s of [-1, 1]) {
-    b.at(mat(s * 0.6, 0, -0.02), () => {
-      b.add(box(0.3, 0.2, 0.84, 0.09, 2), k.main, 0.36, mat(-s * 0.03, 0.52, 0));
-      b.add(box(0.26, 0.3, 0.78, 0.07, 2), k.side, 0.4, mat(s * 0.03, 0.39, 0));
-      b.add(box(0.27, 0.055, 0.79, 0.025), k.stripe, 0.4, mat(s * 0.032, 0.335, 0));
+    b.at(mat(s, 0, -0.045), () => {
+      b.add(soft('podTop', 0.25, 0.3, 0.82, 0.09, 3, nose), k.main, SHINE, mat(-s * 0.4, 0.47, 0));
+      b.add(soft('podSide', 0.24, 0.32, 0.78, 0.08, 3, nose), k.side, 0.5, mat(-s * 0.34, 0.35, 0));
+      b.add(soft('podLine', 0.246, 0.055, 0.786, 0.02, 3), k.stripe, 0.5, mat(-s * 0.34, 0.285, 0));
     });
   }
 
-  // banco e almofadas
-  b.add(seatShell(), '#f8e8cc', 0.42);
-  b.at(mat(0, 0.95, -0.555, -0.235, 0, 0), () => {
-    for (let i = 0; i < 4; i++) b.add(box(0.5, 0.17, 0.09, 0.04, 1), k.seat, 0.5, mat(0, -0.27 + i * 0.168, 0));
+  // banco: casca clara, miolo colorido na frente e atrás
+  b.add(seatShell(), CREAM, 0.5);
+  b.add(seatRim(), CREAM, 0.5);
+  for (const x of [-0.395, 0.395]) b.add(seatWing(), CREAM, 0.5, mat(x, 0, 0));
+  b.at(mat(0, 0.8, -0.505 - lean(0.8), -0.235, 0, 0), () => {
+    for (let i = 0; i < 3; i++) b.add(soft('padBack', 0.6, 0.15, 0.11, 0.045, 3), k.seat, 0.55, mat(0, -0.145 + i * 0.146, 0.02));
+    const rear = (p: THREE.Vector3) => (p.x *= 1 - Math.max(0, p.y) * 0.45);
+    b.add(soft('seatRear', 0.66, 0.5, 0.06, 0.028, 3, rear), k.seat, 0.5, mat(0, -0.03, -0.088));
   });
-  for (const x of [-0.16, 0, 0.16]) b.add(box(0.17, 0.09, 0.5, 0.04, 1), k.seat, 0.5, mat(x, 0.59, -0.2));
+  for (const x of [-0.195, 0, 0.195]) b.add(soft('padSeat', 0.2, 0.1, 0.5, 0.045, 3), k.seat, 0.55, mat(x, 0.6, -0.19));
 
-  // motor decorativo
-  b.add(box(0.56, 0.36, 0.42, 0.08, 2), DARK, 0.62, mat(0, 0.8, -0.93));
-  b.add(box(0.66, 0.16, 0.5, 0.06), '#322e2f', 0.65, mat(0, 0.58, -0.95));
-  for (let i = 0; i < 3; i++) b.add(new THREE.CapsuleGeometry(0.02, 0.27, 4, 8), k.accent, 0.4, mat(0, 0.73 + i * 0.075, -1.142, 0, 0, Math.PI / 2));
-  for (const s of [-1, 1]) {
-    b.add(new THREE.SphereGeometry(0.03, 10, 8), '#cfc3ae', 0.35, mat(s * 0.24, 0.57, -1.2));
-    // escapamentos de brinquedo, de onde sai o rastro do nitro
-    b.add(new THREE.CylinderGeometry(0.055, 0.065, 0.16, 12, 1, true), '#8d8580', 0.4, mat(s * 0.36, 0.55, -1.22, Math.PI / 2, 0, 0));
-    b.add(new THREE.CircleGeometry(0.052, 12), '#191617', 0.9, mat(s * 0.36, 0.55, -1.27, 0, Math.PI, 0));
-  }
+  // motor de brinquedo entre o banco e a tampa traseira
+  const taper = (p: THREE.Vector3) => (p.x *= 1 - (p.y + 0.2) * 0.32);
+  b.add(soft('motor', 0.6, 0.42, 0.3, 0.09, 3, taper), DARK, 0.6, mat(0, 0.8, -0.8));
+  for (let i = 0; i < 3; i++) b.add(new THREE.CapsuleGeometry(0.021, 0.27, 4, 10), k.accent, 0.45, mat(0, 0.79 + i * 0.066, -0.948, 0, 0, Math.PI / 2));
+  for (const s of [-1, 1]) for (const y of [0.82, 0.89]) b.add(new THREE.CapsuleGeometry(0.018, 0.14, 4, 8), k.accent, 0.45, mat(s * (0.282 - (y - 0.8) * 0.1), y, -0.8, Math.PI / 2, 0, 0));
 
-  // coluna do volante e emblema sobre o capô
-  b.add(tube([[0, 0.68, 0.62], [0, 0.98, 0.36]], 0.048, 2, 8), DARK, 0.6);
-  const ez = 0.93;
-  const slope = Math.atan2(hoodTop(ez - 0.05) - hoodTop(ez + 0.05), 0.1);
-  b.at(mat(0, hoodTop(ez) + 0.004, ez, -Math.PI / 2 + slope, 0, 0), () => b.at(mat(0, 0, 0, 0, 0, Math.PI), () => addEmblem(b, d)));
+  // coluna do volante e emblemas sobre o capô e a tampa
+  b.add(tube([[0, 0.7, 0.62], [0, STEERING.y - 0.02, STEERING.z + 0.02]], 0.058, 2, 12), DARK, 0.6);
+  const front = perch(HOOD, 0.36);
+  const rear = perch(TRUNK, 0.36);
+  b.at(mat(0, front.y + 0.008, front.z, 0, 0, 0), () => b.at(mat(0, 0, 0, -Math.PI / 2 + front.slope, 0, 0), () => b.at(mat(0, 0, 0, 0, 0, Math.PI), () => addEmblem(b, d))));
+  b.at(mat(0, rear.y + 0.008, rear.z, 0, Math.PI, 0), () => b.at(mat(0, 0, 0, -Math.PI / 2 + rear.slope, 0, 0, 1.1), () => addEmblem(b, d)));
 
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
   body.add(b.mesh());
 
-  const hoodMat = new THREE.MeshStandardMaterial({ map: hoodTexture(d), roughness: 0.36 });
+  const hoodMat = new THREE.MeshStandardMaterial({ map: hoodTexture(d), roughness: SHINE });
   hoodMat.onBeforeCompile = (s) => softEdges(s);
   hoodMat.customProgramCacheKey = () => 'hood';
-  const hood = new THREE.Mesh(hoodGeometry(), hoodMat);
-  hood.castShadow = hood.receiveShadow = true;
-  body.add(hood);
+  for (const g of [shellGeometry('hood', HOOD, 0.22), shellGeometry('trunk', TRUNK, 0.24)]) {
+    const m = new THREE.Mesh(g, hoodMat);
+    m.castShadow = m.receiveShadow = true;
+    body.add(m);
+  }
 
   const sw = new Builder();
-  sw.add(new THREE.TorusGeometry(STEERING.radius, 0.036, 8, 22), '#2f2b2c', 0.55);
-  sw.add(new THREE.CylinderGeometry(0.075, 0.085, 0.06, 16), k.accent, 0.4, mat(0, 0, 0, Math.PI / 2));
-  for (const a of [0, Math.PI, -Math.PI / 2]) sw.add(box(0.15, 0.045, 0.03, 0.013, 1), '#2f2b2c', 0.55, mat(Math.cos(a) * 0.12, Math.sin(a) * 0.12, 0, 0, 0, a));
+  sw.add(new THREE.TorusGeometry(STEERING.radius, 0.042, 12, 32), '#2f2b2c', 0.55);
+  sw.add(new THREE.CylinderGeometry(0.075, 0.09, 0.085, 20), k.accent, 0.4, mat(0, 0, 0, Math.PI / 2));
+  for (const a of [0, Math.PI, -Math.PI / 2]) sw.add(box(0.19, 0.055, 0.04, 0.018, 1), '#2f2b2c', 0.55, mat(Math.cos(a) * 0.145, Math.sin(a) * 0.145, 0, 0, 0, a));
   const steering = new THREE.Group();
   steering.position.set(0, STEERING.y, STEERING.z);
   steering.rotation.order = 'XYZ';
@@ -330,9 +455,10 @@ export function createKart(d: Driver): KartModel {
   steering.add(sw.mesh());
   body.add(steering);
 
-  const wheels = WHEELS.map(([x, y, z]) => {
+  const wheels = WHEELS.map(([x, y, z, width]) => {
     const w = new THREE.Mesh(wheelGeometry(), toyMaterial());
     w.position.set(x, y, z);
+    w.scale.x = width;
     w.rotation.order = 'YXZ';
     w.castShadow = true;
     w.receiveShadow = true;

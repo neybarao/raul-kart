@@ -26,7 +26,7 @@ function pwaFiles() {
         './',
         ...Object.keys(bundle).filter((f) => !f.endsWith('.map')),
         // imagens, musicas, icones e manifesto sao pedidos com ?v=<build>
-        ...publicFiles.map((f) => (/^(assets|icons|thumbs)\/|\.webmanifest$/.test(f) ? `${f}?v=${BUILD_ID}` : f)),
+        ...publicFiles.map((f) => (/^(assets|icons|thumbs|pilots)\/|\.webmanifest$/.test(f) ? `${f}?v=${BUILD_ID}` : f)),
       ];
       const sw = readFileSync(new URL('./src/sw-template.js', import.meta.url), 'utf8')
         .replaceAll('__BUILD_ID__', BUILD_ID)

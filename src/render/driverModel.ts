@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { Driver } from '../data/drivers';
 import { Builder, ellipsoid, mat, rng, sdfGeometry, smin, toyMaterial, tube, type Paint } from './toy';
 import { STEERING } from './kartModel';
+import { pilotAsset, pilotMaterial, type PilotAsset } from './pilotModel';
 
 const HEAD_Y = 1.4;
 const NECK_Z = -0.27;
@@ -15,8 +16,9 @@ export interface DriverModel {
   root: THREE.Group;
   head: THREE.Group;
   arms: { mesh: THREE.Mesh; side: number }[];
-  smile: THREE.Mesh;
-  laugh: THREE.Mesh;
+  setLaugh(on: boolean): void;
+  /** o braço esquerdo é o direito espelhado */
+  mirrored?: boolean;
 }
 
 function addHead(b: Builder, d: Driver): void {
@@ -300,7 +302,39 @@ function armGeometry(d: Driver): THREE.BufferGeometry {
   return b.build();
 }
 
+/** Piloto feito da folha de personagem: a arte original em volta do volume. */
+function createSheetDriver(a: PilotAsset): DriverModel {
+  const root = new THREE.Group();
+  const add = (g: THREE.BufferGeometry, m: THREE.Material, to: THREE.Object3D) => {
+    const mesh = new THREE.Mesh(g, m);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    to.add(mesh);
+    return mesh;
+  };
+  const skin = pilotMaterial(a);
+  const face = pilotMaterial(a);
+  add(a.parts.body, skin, root);
+  const head = new THREE.Group();
+  head.position.copy(a.neck);
+  add(a.parts.head, face, head);
+  root.add(head);
+  const arms = [-1, 1].map((side) => {
+    const mesh = add(a.parts.arm, skin, root);
+    mesh.position.set(side * a.shoulder.x, a.shoulder.y, a.shoulder.z);
+    return { mesh, side };
+  });
+  const model: DriverModel = {
+    root, head, arms, mirrored: true,
+    setLaugh: (on) => (on ? face.userData.laugh.value.copy(a.laugh) : face.userData.laugh.value.set(0, 0)),
+  };
+  poseArms(model, 0);
+  return model;
+}
+
 export function createDriver(d: Driver): DriverModel {
+  const asset = d.sheet && pilotAsset(d.sheet);
+  if (asset) return createSheetDriver(asset);
   const root = new THREE.Group();
   const bodyB = new Builder();
   addBody(bodyB, d);
@@ -345,7 +379,13 @@ export function createDriver(d: Driver): DriverModel {
     root.add(mesh);
     return { mesh, side };
   });
-  const model = { root, head, arms, smile, laugh };
+  const model: DriverModel = {
+    root, head, arms,
+    setLaugh: (on) => {
+      laugh.visible = on;
+      smile.visible = !on;
+    },
+  };
   poseArms(model, 0);
   return model;
 }
@@ -365,6 +405,6 @@ export function poseArms(m: DriverModel, turn: number): void {
     target.set(px, STEERING.y + py * Math.cos(STEERING.tilt), STEERING.z + py * Math.sin(STEERING.tilt));
     look.lookAt(target, mesh.position, up);
     mesh.quaternion.setFromRotationMatrix(look);
-    mesh.scale.set(1, 1, target.distanceTo(mesh.position));
+    mesh.scale.set(m.mirrored ? side : 1, 1, target.distanceTo(mesh.position));
   }
 }
