@@ -45,16 +45,18 @@ Cada push na `main` testa e publica no GitHub Pages (`.github/workflows/deploy.y
 ## Modelos 3D
 Karts e cenário são modelados por código a partir das folhas de referência.
 
-O Raul é feito da própria folha de personagem: `tools/pilot_mesh.py` tira o volume das silhuetas de frente e de perfil
-e projeta a arte original em volta (frente, lado e costas). Cada cacho é uma concha com o recorte do próprio cacho da folha. O resultado fica em `public/pilots`. Para refazer:
+Os oito pilotos são feitos da própria folha de personagem: `tools/pilot_mesh.py` tira o volume das silhuetas de frente e
+de perfil e projeta a arte original em volta (frente, lado e costas). O que se solta da cabeça vira peça própria: cachos do
+Raul, coques da Luna, óculos do Bento, presilha da Mei, tranças da Maya, aba do boné do Tom, orelhas e focinho do Nunu.
+O resultado fica em `public/pilots`. Para refazer um deles:
 
 ```
 pip install numpy scipy scikit-image pillow fast-simplification
-python3 tools/pilot_mesh.py raul <pasta com as folhas>
+python3 tools/pilot_mesh.py luna <pasta com as folhas>
 ```
 
-Os outros sete ainda usam o modelo antigo de `driverModel.ts`, até ganharem suas medidas em `PILOTS` e o campo `sheet`
-em `src/data/drivers.ts`.
+As medidas de cada um ficam em `PILOTS`, no mesmo arquivo. Se o download de um piloto falhar, `driverModel.ts` monta
+uma versão simples por código no lugar.
 
 ## Efeitos visuais
 | Efeito | Como está |
