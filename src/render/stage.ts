@@ -11,13 +11,16 @@ import { Mood } from './mood';
 import { createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
+import { createBosque } from './bosque';
 import { createPraia } from './praia';
 import { smooth, type World } from './scenery';
 import { createVila } from './vila';
 import { REFLECTED } from './water';
 
 /** Construtor do cenário de cada pista, pelo id dela. */
-const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia };
+const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque };
+
+const HAZE = { color: '#a9d8f5', near: 90, far: 430 };
 
 export const KART_SCALE = 1.25;
 
@@ -72,7 +75,7 @@ function createShadowProxy(): THREE.Mesh {
 function release(world: World): void {
   const shared = toyMaterial();
   world.group.traverse((o) => {
-    if (!(o instanceof THREE.Mesh)) return;
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
     o.geometry.dispose();
     if (o instanceof THREE.InstancedMesh) o.dispose();
     const m = o.material as THREE.Material & { map?: THREE.Texture | null };
@@ -130,7 +133,7 @@ export class Stage {
     this.sun.layers.enable(REFLECTED);
     this.scene.add(sky);
     this.scene.environmentIntensity = 0.78;
-    this.scene.fog = new THREE.Fog('#a9d8f5', 90, 430);
+    this.scene.fog = new THREE.Fog(HAZE.color, HAZE.near, HAZE.far);
     this.setupSun(this.sun, this.lowEnd ? 1024 : 2048, 34);
     this.scene.add(this.sun, this.sun.target, this.particles.points);
     this.setupGarage();
@@ -180,6 +183,11 @@ export class Stage {
     this.world = WORLDS[track.data.id](track, this.lowEnd ? 'low' : 'high');
     this.worldId = track.data.id;
     this.scene.add(this.world.group);
+    const { color, near, far } = this.world.haze ?? HAZE;
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.set(color);
+    fog.near = near;
+    fog.far = far;
   }
 
   private model(d: Driver): { kart: KartModel; driver: DriverModel } {

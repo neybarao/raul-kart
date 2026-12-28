@@ -61,6 +61,38 @@ export function surfaceTexture(size: number, height: Float32Array, strength: num
   });
 }
 
+/** Sombra de copa vista no chão: cachos de folhas redondas, sem emenda nas bordas. */
+function leafShade(): THREE.CanvasTexture {
+  const S = 512;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const g = cv.getContext('2d')!;
+  const r = rng(61);
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, S, S);
+  g.fillStyle = '#fff';
+  for (let i = 0; i < 8; i++) {
+    const [cx, cy] = [r() * S, r() * S];
+    const reach = 45 + r() * 45;
+    for (let k = 0; k < 115; k++) {
+      const a = r() * 6.283;
+      const d = Math.sqrt(r()) * reach * (r() < 0.2 ? 1.35 : 1);
+      const x = cx + Math.cos(a) * d * 1.35;
+      const y = cy + Math.sin(a) * d * 0.8;
+      const [rx, ry, turn] = [4 + r() * 5, 3 + r() * 3.5, r() * 3];
+      for (const ox of [-S, 0, S]) for (const oy of [-S, 0, S]) {
+        g.beginPath();
+        g.ellipse(x + ox, y + oy, rx, ry, turn, 0, 6.283);
+        g.fill();
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  return t;
+}
+
 export interface RoadMesh {
   mesh: THREE.Mesh;
   time: { value: number };
@@ -72,6 +104,10 @@ export interface RoadLook {
   dash: boolean;
   /** areia espalhada nas beiradas, de 0 a 1 */
   sand: number;
+  /** cor da linha das bordas; branca se não vier */
+  edge?: [number, number, number];
+  /** sombra de folhas pintada na pista, de 0 a 1: a sombra de verdade só alcança uns 30 m */
+  dapple?: number;
 }
 
 export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', dash: true, sand: 0 }): RoadMesh {
@@ -110,11 +146,13 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
   const surf = surfaceTexture(size, grain, 1.1);
   const time = { value: 0 };
   const m = new THREE.MeshStandardMaterial({ color: look.color, roughness: 0.86 });
-  m.userData.textures = [surf];
+  const shade = look.dapple ? leafShade() : null;
+  m.userData.textures = shade ? [surf, shade] : [surf];
   const boosts = track.data.boosts.map((b) => new THREE.Vector4(b.s, b.length, b.width, 0));
   m.onBeforeCompile = (shader) => {
     shader.uniforms.surf = { value: surf };
     shader.uniforms.time = time;
+    if (shade) shader.uniforms.shade = { value: shade };
     shader.uniforms.trackLength = { value: track.length };
     shader.uniforms.boosts = { value: boosts };
     shader.vertexShader = shader.vertexShader
@@ -125,7 +163,7 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
         '#include <common>',
         /* glsl */ `#include <common>
         varying vec2 vRoad; varying vec2 vXZ;
-        uniform sampler2D surf; uniform float time; uniform float trackLength;
+        uniform sampler2D surf; uniform float time; uniform float trackLength;${look.dapple ? ' uniform sampler2D shade;' : ''}
         uniform vec4 boosts[${boosts.length}];
         float paintRough = 0.0; float padGlow = 0.0;
         // faixa com borda suave do tamanho de um pixel
@@ -154,7 +192,7 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
         float inGrid = step(-24.5, sb) * step(sb, -4.0);
         float slot = band(abs(abs(lat) - 2.7), -1.0, 1.35) * band(cell, 0.0, 0.16) * inGrid;
         line = max(line * (1.0 - inGrid * band(abs(lat), -1.0, 0.3)), slot);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.91, 0.86) * wear, line);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.93, 0.91, 0.86), vec3(${(look.edge ?? [0.93, 0.91, 0.86]).map((v) => v.toFixed(3)).join(', ')}), edge) * wear, line);
         // quadriculado da chegada
         float ds = s - trackLength * step(trackLength * 0.5, s);
         float chk = band(ds, -1.2, 1.2) * band(abs(lat), -1.0, 5.72);
@@ -163,6 +201,8 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
         paintRough = max(line, chk);
         ${look.sand > 0 ? `float drift = smoothstep(5.0, 6.5, abs(lat) + (texture2D(surf, vXZ * 0.05).b - 0.5) * 3.2) * ${look.sand.toFixed(2)};
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.58, 0.32) * (0.85 + 0.3 * fine.b), drift);` : ''}
+        ${look.dapple ? `float leafy = max(texture2D(shade, vXZ / 27.0).r, texture2D(shade, vXZ.yx / 41.0 + 0.3).r * 0.8);
+        diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.57, 0.62), leafy * ${look.dapple.toFixed(2)});` : ''}
         // faixas de nitro: placa turquesa com setas que correm
         for (int i = 0; i < ${boosts.length}; i++) {
           float bs = s - boosts[i].x;
@@ -189,7 +229,7 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
   const mesh = new THREE.Mesh(g, m);
   mesh.receiveShadow = true;
   // o texto do shader muda com o visual da pista, então cada um tem o próprio programa
-  m.customProgramCacheKey = () => `road-${boosts.length}-${look.dash}-${look.sand}`;
+  m.customProgramCacheKey = () => `road-${boosts.length}-${look.dash}-${look.sand}-${look.edge}-${look.dapple}`;
   return { mesh, time };
 }
 

@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import type { Track } from '../game/track';
 import * as B from './beachProps';
 import * as P from './props';
-import { addBunting, Chunks, createSign, GATE_X, scatter, smooth, type World } from './scenery';
-import { Builder, extrude, mat, rng, softEdges, starShape, toyMaterial, tube } from './toy';
+import { addBunting, Chunks, createSign, GATE_X, scatter, scatterLod, signedDistance, smooth, type World } from './scenery';
+import { Builder, extrude, mat, rng, softEdges, starShape, tube } from './toy';
 import { addCurbs, createRoad, noiseCanvas, surfaceTexture } from './trackMesh';
 import { REFLECTED, Water } from './water';
 
@@ -14,28 +14,6 @@ const Z0 = -130;
 const SIZE = 480;
 const SEA = -0.42;
 const CURB = 0.36;
-
-/** Distância até a pista com sinal (positiva por dentro), guardada em grade: consultar a pista toda hora é caro. */
-function signedDistance(track: Track): (x: number, z: number) => number {
-  const cell = 2.5;
-  const n = SIZE / cell + 1;
-  const grid = new Float32Array(n * n);
-  for (let j = 0; j < n; j++)
-    for (let i = 0; i < n; i++) {
-      const x = X0 + i * cell;
-      const z = Z0 + j * cell;
-      grid[i + j * n] = track.distance(x, z) * (track.project(x, z).lat > 0 ? 1 : -1);
-    }
-  return (x, z) => {
-    const fx = Math.min(n - 1.001, Math.max(0, (x - X0) / cell));
-    const fz = Math.min(n - 1.001, Math.max(0, (z - Z0) / cell));
-    const i = Math.floor(fx);
-    const j = Math.floor(fz);
-    const a = grid[i + j * n] + (grid[i + 1 + j * n] - grid[i + j * n]) * (fx - i);
-    const b = grid[i + (j + 1) * n] + (grid[i + 1 + (j + 1) * n] - grid[i + (j + 1) * n]) * (fx - i);
-    return a + (b - a) * (fz - j);
-  };
-}
 
 export function createPraia(track: Track, quality: 'high' | 'low'): World {
   const group = new THREE.Group();
@@ -47,7 +25,7 @@ export function createPraia(track: Track, quality: 'high' | 'low'): World {
   const [, grove, light] = track.data.landmarks;
 
   // ---------- terreno ----------
-  const field = signedDistance(track);
+  const field = signedDistance(track, X0, Z0, SIZE);
   const wobble = (x: number, z: number) => 1.6 * Math.sin(x * 0.11 + 1) * Math.cos(z * 0.13) + 0.9 * Math.sin(x * 0.23 - z * 0.19);
   /** metros de terra firme até o mar aberto; negativo já é mar */
   const inland = (x: number, z: number) => z - 7 - 3 * Math.sin(x * 0.05) + 48 * (smooth(20, -60, x) + smooth(212, 290, x)) + wobble(x, z);
@@ -417,48 +395,6 @@ function createGround(height: (x: number, z: number) => number, ground: THREE.Te
       out.add(mesh);
     }
   return out;
-}
-
-/** Plantas em série, agrupadas por região: de perto a versão detalhada, de longe a simples. */
-function scatterLod(
-  group: THREE.Group, nearMake: (b: Builder) => void, farMake: (b: Builder) => void, list: THREE.Matrix4[], cell: number, reach: number,
-  moving: ((t: number, eye: THREE.Vector3) => void)[], tall: boolean,
-): void {
-  const [near, far] = [nearMake, farMake].map((make) => {
-    const b = new Builder();
-    make(b);
-    return b.build();
-  });
-  const cells = new Map<string, THREE.Matrix4[]>();
-  for (const m of list) {
-    const k = `${Math.floor(m.elements[12] / cell)},${Math.floor(m.elements[14] / cell)}`;
-    cells.set(k, [...(cells.get(k) ?? []), m]);
-  }
-  const r = rng(list.length + 5);
-  const tint = new THREE.Color();
-  for (const ms of cells.values()) {
-    const a = new THREE.InstancedMesh(near, toyMaterial(), ms.length);
-    const z = new THREE.InstancedMesh(far, toyMaterial(), ms.length);
-    ms.forEach((m, i) => {
-      a.setMatrixAt(i, m);
-      a.setColorAt(i, tint.setRGB(0.92 + r() * 0.2, 0.92 + r() * 0.16, 0.86 + r() * 0.16));
-    });
-    z.instanceMatrix = a.instanceMatrix;
-    z.instanceColor = a.instanceColor;
-    a.castShadow = tall;
-    for (const m of [a, z]) {
-      m.receiveShadow = true;
-      m.computeBoundingSphere();
-      if (tall) m.layers.enable(REFLECTED);
-    }
-    group.add(a, z);
-    const { center, radius } = a.boundingSphere!;
-    moving.push((_t, eye) => {
-      const close = Math.hypot(center.x - eye.x, center.z - eye.z) - radius < reach;
-      a.visible = close;
-      z.visible = !close;
-    });
-  }
 }
 
 /** Portal de troncos com arco listrado e placa de madeira. */
