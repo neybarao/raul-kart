@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import type { Track } from '../game/track';
 import * as P from './props';
 import { Builder, extrude, mat, rng, toyMaterial, tube } from './toy';
+import { REFLECTED } from './water';
 
 export interface World {
   group: THREE.Group;
@@ -14,6 +15,8 @@ export interface World {
   reflect?(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void;
   /** Desliga o efeito mais caro num aparelho que não acompanha; devolve se havia algo para desligar. */
   lighten?(): boolean;
+  /** Cor da névoa ao longe e onde ela começa e termina. */
+  haze?: { color: string; near: number; far: number };
   /** Libera o que não está na árvore de `group`. */
   dispose?(): void;
 }
@@ -117,4 +120,126 @@ export function addBunting(chunks: Chunks, track: Track, s: number, cs = [P.RED,
       b.add(tri, cs[i % cs.length], 0.6, mat(x, y, z, 0.12, yaw, 0));
     }
   });
+}
+
+/** Distância até a pista com sinal (positiva por dentro), guardada em grade: consultar a pista toda hora é caro. */
+export function signedDistance(track: Track, X0: number, Z0: number, SIZE: number): (x: number, z: number) => number {
+  const cell = 2.5;
+  const n = SIZE / cell + 1;
+  const grid = new Float32Array(n * n);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const x = X0 + i * cell;
+      const z = Z0 + j * cell;
+      grid[i + j * n] = track.distance(x, z) * (track.project(x, z).lat > 0 ? 1 : -1);
+    }
+  return (x, z) => {
+    const fx = Math.min(n - 1.001, Math.max(0, (x - X0) / cell));
+    const fz = Math.min(n - 1.001, Math.max(0, (z - Z0) / cell));
+    const i = Math.floor(fx);
+    const j = Math.floor(fz);
+    const a = grid[i + j * n] + (grid[i + 1 + j * n] - grid[i + j * n]) * (fx - i);
+    const b = grid[i + (j + 1) * n] + (grid[i + 1 + (j + 1) * n] - grid[i + (j + 1) * n]) * (fx - i);
+    return a + (b - a) * (fz - j);
+  };
+}
+
+/** Plantas em série, agrupadas por região: de perto a versão detalhada, de longe a simples. */
+export function scatterLod(
+  group: THREE.Group, nearMake: (b: Builder) => void, farMake: (b: Builder) => void, list: THREE.Matrix4[], cell: number, reach: number,
+  moving: ((t: number, eye: THREE.Vector3) => void)[], tall: boolean,
+): void {
+  const [near, far] = [nearMake, farMake].map((make) => {
+    const b = new Builder();
+    make(b);
+    return b.build();
+  });
+  const cells = new Map<string, THREE.Matrix4[]>();
+  for (const m of list) {
+    const k = `${Math.floor(m.elements[12] / cell)},${Math.floor(m.elements[14] / cell)}`;
+    cells.set(k, [...(cells.get(k) ?? []), m]);
+  }
+  const r = rng(list.length + 5);
+  const tint = new THREE.Color();
+  for (const ms of cells.values()) {
+    const a = new THREE.InstancedMesh(near, toyMaterial(), ms.length);
+    const z = new THREE.InstancedMesh(far, toyMaterial(), ms.length);
+    ms.forEach((m, i) => {
+      a.setMatrixAt(i, m);
+      a.setColorAt(i, tint.setRGB(0.92 + r() * 0.2, 0.92 + r() * 0.16, 0.86 + r() * 0.16));
+    });
+    z.instanceMatrix = a.instanceMatrix;
+    z.instanceColor = a.instanceColor;
+    a.castShadow = tall;
+    for (const m of [a, z]) {
+      m.receiveShadow = true;
+      m.computeBoundingSphere();
+      if (tall) m.layers.enable(REFLECTED);
+    }
+    group.add(a, z);
+    const { center, radius } = a.boundingSphere!;
+    moving.push((_t, eye) => {
+      const close = Math.hypot(center.x - eye.x, center.z - eye.z) - radius < reach;
+      a.visible = close;
+      z.visible = !close;
+    });
+  }
+}
+
+/** Tufos de grama junto da pista, balançando com o vento no próprio shader. */
+export function createTufts(track: Track, count: number, moving: ((t: number, eye: THREE.Vector3) => void)[], skip: (x: number, z: number) => boolean, color = '#7cc436'): THREE.Group {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const tip: number[] = [];
+  for (let k = 0; k < 4; k++) {
+    const a = k * 1.7;
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const lean = 0.13;
+    const h = 0.34 + (k % 3) * 0.08;
+    pos.push(-dx * 0.05 + dz * 0.05, 0, -dz * 0.05 + dx * 0.05, dx * 0.05 + dz * 0.05, 0, dz * 0.05 + dx * 0.05, dz * lean, h, -dx * lean);
+    nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
+    tip.push(0, 0, 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
+  const time = { value: 0 };
+  moving.push((t) => (time.value = t));
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide });
+  m.onBeforeCompile = (s) => {
+    s.uniforms.time = time;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float tip;\nuniform float time;\nvarying float vTip;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vTip = tip;
+        vec2 where = instanceMatrix[3].xz;
+        transformed.x += tip * 0.09 * sin(time * 1.9 + where.x * 0.35 + where.y * 0.22);`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying float vTip;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.55 + 0.65 * vTip;')
+      // lâmina vista por trás recebe a mesma luz do chão, sem virar uma mancha escura
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
+  };
+  const r = rng(909);
+  const sectors = 16;
+  const lists: THREE.Matrix4[][] = Array.from({ length: sectors }, () => []);
+  for (let i = 0; i < count; i++) {
+    const s = r() * track.length;
+    const lat = (r() < 0.5 ? -1 : 1) * (7.1 + r() ** 1.6 * 11);
+    const p = track.at(s, lat);
+    if (skip(p.x, p.z)) continue;
+    const k = 0.8 + r() * 0.9;
+    lists[Math.floor((s / track.length) * sectors) % sectors].push(mat(p.x, 0, p.z, 0, r() * 6.28, 0, k));
+  }
+  const group = new THREE.Group();
+  for (const l of lists) {
+    const mesh = new THREE.InstancedMesh(g, m, l.length);
+    l.forEach((x, i) => mesh.setMatrixAt(i, x));
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+  return group;
 }

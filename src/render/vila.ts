@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { Track } from '../game/track';
 import * as P from './props';
-import { addBunting, Chunks, createSign, GATE_X, scatter, smooth, type World } from './scenery';
+import { addBunting, Chunks, createSign, createTufts, GATE_X, scatter, smooth, type World } from './scenery';
 import { Builder, extrude, mat, rng, softEdges, starShape, tube } from './toy';
 import { addCurbs, addFences, createRoad, noiseCanvas, surfaceTexture } from './trackMesh';
 
@@ -11,7 +11,7 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
   const group = new THREE.Group();
   const r = rng(77);
   const chunks = new Chunks();
-  const moving: ((t: number) => void)[] = [];
+  const moving: ((t: number, eye: THREE.Vector3) => void)[] = [];
 
   // ---------- terreno ----------
   const inside = (x: number, z: number) => track.project(x, z).lat > 0;
@@ -262,7 +262,7 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
     });
   }
 
-  group.add(createTufts(track, quality === 'high' ? 5200 : 1600, moving, plaza));
+  group.add(createTufts(track, quality === 'high' ? 5200 : 1600, moving, (x, z) => Math.hypot(x - plaza.x, z - plaza.z) < 18));
 
   // ---------- balões no céu ----------
   ([[30, 46, 20, P.RED, '#fff4e0'], [190, 58, -30, P.BLUE, P.YELLOW], [225, 44, 140, P.PURPLE, '#ffd7ec'], [60, 60, 180, P.GREEN, '#fff4e0']] as const).forEach(([x, y, z, a, c], i) => {
@@ -278,7 +278,7 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
   });
 
   chunks.addTo(group);
-  return { group, curb: 0, update: (t) => moving.forEach((fn) => fn(t)) };
+  return { group, curb: 0, update: (t, eye) => moving.forEach((fn) => fn(t, eye)) };
 }
 
 function createPlaza(x: number, z: number, radius: number): THREE.Mesh {
@@ -342,62 +342,4 @@ function addGate(b: Builder): void {
   b.add(P.box(8.9, 3.4, 0.4, 0.28), P.RED, 0.42, mat(0, 9.3, 0.42));
   for (const s of [-1, 1]) b.add(extrude(starShape(0.62), 0.16, 0.1), P.YELLOW, 0.35, mat(s * 4.35, 8.1, 1.0, 0, 0, s * 0.2));
   b.at(mat(0, 10.9, 0.4, 0, 0, 0, 1.15), () => P.windKey(b));
-}
-
-/** Tufos de grama junto da pista, balançando com o vento no próprio shader. */
-function createTufts(track: Track, count: number, moving: ((t: number) => void)[], plaza: { x: number; z: number }): THREE.Group {
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const tip: number[] = [];
-  for (let k = 0; k < 4; k++) {
-    const a = k * 1.7;
-    const dx = Math.cos(a);
-    const dz = Math.sin(a);
-    const lean = 0.13;
-    const h = 0.34 + (k % 3) * 0.08;
-    pos.push(-dx * 0.05 + dz * 0.05, 0, -dz * 0.05 + dx * 0.05, dx * 0.05 + dz * 0.05, 0, dz * 0.05 + dx * 0.05, dz * lean, h, -dx * lean);
-    nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
-    tip.push(0, 0, 1);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
-  const time = { value: 0 };
-  moving.push((t) => (time.value = t));
-  const m = new THREE.MeshStandardMaterial({ color: '#7cc436', roughness: 0.9, side: THREE.DoubleSide });
-  m.onBeforeCompile = (s) => {
-    s.uniforms.time = time;
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float tip;\nuniform float time;\nvarying float vTip;')
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vTip = tip;
-        vec2 where = instanceMatrix[3].xz;
-        transformed.x += tip * 0.09 * sin(time * 1.9 + where.x * 0.35 + where.y * 0.22);`);
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vTip;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.55 + 0.65 * vTip;')
-      // lâmina vista por trás recebe a mesma luz do chão, sem virar uma mancha escura
-      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
-  };
-  const r = rng(909);
-  const sectors = 16;
-  const lists: THREE.Matrix4[][] = Array.from({ length: sectors }, () => []);
-  for (let i = 0; i < count; i++) {
-    const s = r() * track.length;
-    const lat = (r() < 0.5 ? -1 : 1) * (7.1 + r() ** 1.6 * 11);
-    const p = track.at(s, lat);
-    if (Math.abs(lat) > 9 && Math.hypot(p.x - plaza.x, p.z - plaza.z) < 18) continue;
-    const k = 0.8 + r() * 0.9;
-    lists[Math.floor((s / track.length) * sectors) % sectors].push(mat(p.x, 0, p.z, 0, r() * 6.28, 0, k));
-  }
-  const group = new THREE.Group();
-  for (const l of lists) {
-    const mesh = new THREE.InstancedMesh(g, m, l.length);
-    l.forEach((x, i) => mesh.setMatrixAt(i, x));
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-  }
-  return group;
 }
