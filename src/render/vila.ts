@@ -3,34 +3,9 @@
 import * as THREE from 'three';
 import type { Track } from '../game/track';
 import * as P from './props';
-import { Builder, extrude, mat, rng, softEdges, starShape, toyMaterial, tube } from './toy';
+import { addBunting, Chunks, createSign, GATE_X, scatter, smooth, type World } from './scenery';
+import { Builder, extrude, mat, rng, softEdges, starShape, tube } from './toy';
 import { addCurbs, addFences, createRoad, noiseCanvas, surfaceTexture } from './trackMesh';
-
-export interface World {
-  group: THREE.Group;
-  /** `t` em segundos */
-  update(t: number): void;
-}
-
-const CHUNK = 42;
-
-/** Separa o cenário em blocos do mapa, para a câmera e a sombra só desenharem o que está por perto. */
-class Chunks {
-  private readonly map = new Map<string, Builder>();
-  readonly put = (x: number, z: number, fn: (b: Builder) => void): void => {
-    const key = `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
-    let b = this.map.get(key);
-    if (!b) this.map.set(key, (b = new Builder()));
-    fn(b);
-  };
-  /** Peça com origem em (x, z), girada em Y. */
-  prop(x: number, z: number, ry: number, scale: number, fn: (b: Builder) => void, y = 0): void {
-    this.put(x, z, (b) => b.at(mat(x, y, z, 0, ry, 0, scale), () => fn(b)));
-  }
-  addTo(group: THREE.Group): void {
-    for (const b of this.map.values()) if (!b.empty) group.add(b.mesh());
-  }
-}
 
 export function createVila(track: Track, quality: 'high' | 'low'): World {
   const group = new THREE.Group();
@@ -39,10 +14,6 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
   const moving: ((t: number) => void)[] = [];
 
   // ---------- terreno ----------
-  const smooth = (a: number, b: number, x: number) => {
-    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
-    return t * t * (3 - 2 * t);
-  };
   const inside = (x: number, z: number) => track.project(x, z).lat > 0;
   const height = (x: number, z: number): number => {
     const d = track.distance(x, z);
@@ -60,6 +31,7 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
   ground.computeVertexNormals();
   const grassTex = surfaceTexture(256, noiseCanvas(256, [96, 48, 24, 8], 3), 1.3);
   const grass = new THREE.MeshStandardMaterial({ color: '#6fb52f', roughness: 0.95 });
+  grass.userData.textures = [grassTex];
   grass.onBeforeCompile = (s) => {
     s.uniforms.surf = { value: grassTex };
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vXZ;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvXZ = position.xz;');
@@ -306,33 +278,7 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
   });
 
   chunks.addTo(group);
-  return { group, update: (t) => moving.forEach((fn) => fn(t)) };
-}
-
-/** Instâncias agrupadas por região, para o corte de câmera funcionar também nas plantas. */
-function scatter(group: THREE.Group, make: (b: Builder) => void, list: THREE.Matrix4[], shadow: boolean): void {
-  const b = new Builder();
-  make(b);
-  const geo = b.build();
-  const cells = new Map<string, THREE.Matrix4[]>();
-  const size = shadow ? 55 : 120;
-  for (const m of list) {
-    const k = `${Math.floor(m.elements[12] / size)},${Math.floor(m.elements[14] / size)}`;
-    cells.set(k, [...(cells.get(k) ?? []), m]);
-  }
-  const tint = new THREE.Color();
-  const r = rng(list.length);
-  for (const ms of cells.values()) {
-    const mesh = new THREE.InstancedMesh(geo, toyMaterial(), ms.length);
-    ms.forEach((m, i) => {
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, tint.setRGB(0.88 + r() * 0.3, 0.9 + r() * 0.2, 0.82 + r() * 0.2));
-    });
-    mesh.castShadow = shadow;
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-  }
+  return { group, curb: 0, update: (t) => moving.forEach((fn) => fn(t)) };
 }
 
 function createPlaza(x: number, z: number, radius: number): THREE.Mesh {
@@ -369,8 +315,6 @@ function createPlaza(x: number, z: number, radius: number): THREE.Mesh {
   return m;
 }
 
-const GATE_X = 11.4;
-
 function addGate(b: Builder): void {
   for (const s of [-1, 1]) {
     b.at(mat(s * GATE_X, 0, 0), () => {
@@ -398,53 +342,6 @@ function addGate(b: Builder): void {
   b.add(P.box(8.9, 3.4, 0.4, 0.28), P.RED, 0.42, mat(0, 9.3, 0.42));
   for (const s of [-1, 1]) b.add(extrude(starShape(0.62), 0.16, 0.1), P.YELLOW, 0.35, mat(s * 4.35, 8.1, 1.0, 0, 0, s * 0.2));
   b.at(mat(0, 10.9, 0.4, 0, 0, 0, 1.15), () => P.windKey(b));
-}
-
-function createSign(text: string): THREE.Mesh {
-  const cv = document.createElement('canvas');
-  cv.width = 1024;
-  cv.height = 340;
-  const g = cv.getContext('2d')!;
-  g.fillStyle = '#fff3d9';
-  g.beginPath();
-  g.roundRect(0, 0, 1024, 340, 50);
-  g.fill();
-  const words = text.split(' ');
-  const lines = words.length > 2 ? [words.slice(0, -1).join(' '), words[words.length - 1]] : [text];
-  g.fillStyle = '#152b57';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  lines.forEach((l, i) => {
-    let size = 160;
-    do g.font = `${(size -= 4)}px "Lilita One", sans-serif`;
-    while (g.measureText(l).width > 930);
-    g.fillText(l, 512, lines.length === 1 ? 175 : 95 + i * 155);
-  });
-  const t = new THREE.CanvasTexture(cv);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(7.8, 2.55).translate(0, 9.3, 0.94), new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.6 }));
-  return m;
-}
-
-function addBunting(chunks: Chunks, track: Track, s: number): void {
-  const a = track.at(s, -11.2);
-  const c = track.at(s, 11.2);
-  const cs = [P.RED, P.YELLOW, P.BLUE, P.GREEN, P.PURPLE];
-  const yaw = Math.atan2(-(c.z - a.z), c.x - a.x);
-  chunks.put((a.x + c.x) / 2, (a.z + c.z) / 2, (b) => {
-    for (const p of [a, c]) {
-      b.add(new THREE.CylinderGeometry(0.13, 0.2, 7.4, 10), P.CREAM, 0.5, mat(p.x, 3.7, p.z));
-      b.add(new THREE.SphereGeometry(0.34, 12, 9), P.RED, 0.4, mat(p.x, 7.5, p.z));
-    }
-    const at = (t: number): [number, number, number] => [a.x + (c.x - a.x) * t, 7.2 - 1.5 * Math.sin(t * Math.PI), a.z + (c.z - a.z) * t];
-    b.add(tube([0, 0.25, 0.5, 0.75, 1].map(at), 0.04, 14, 4), '#fff4e0', 0.6);
-    const tri = extrude(new THREE.Shape([[-0.48, 0], [0.48, 0], [0, -1.05]].map(([x, y]) => new THREE.Vector2(x, y))), 0.03, 0.02);
-    for (let i = 0; i < 16; i++) {
-      const [x, y, z] = at((i + 0.8) / 16.6);
-      b.add(tri, cs[i % 5], 0.6, mat(x, y, z, 0.12, yaw, 0));
-    }
-  });
 }
 
 /** Tufos de grama junto da pista, balançando com o vento no próprio shader. */

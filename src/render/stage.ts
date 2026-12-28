@@ -8,9 +8,15 @@ import { createDriver, poseArms, type DriverModel } from './driverModel';
 import { createBubble, createFlames, flameTime, glowTexture, Particles, Pickups } from './effects';
 import { createKart, type KartModel } from './kartModel';
 import { createSky, installColorGrade, SUN } from './sky';
-import { Builder, mat } from './toy';
+import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
-import { createVila, type World } from './vila';
+import { createPraia } from './praia';
+import { smooth, type World } from './scenery';
+import { createVila } from './vila';
+import { REFLECTED } from './water';
+
+/** Construtor do cenário de cada pista, pelo id dela. */
+const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia };
 
 export const KART_SCALE = 1.25;
 
@@ -39,6 +45,7 @@ const PARTY = ['#ef363b', '#ffc928', '#2f8fea', '#46b84c', '#b06be0', '#ff8fb4']
 const DUST = [C('#d9c7a2'), C('#b9d08a')];
 const BLUE = [C('#9ae8ff'), C('#ffffff'), C('#3aa8ff')];
 
+const blobGeo = new THREE.PlaneGeometry(3.1, 4.3).rotateX(-Math.PI / 2);
 let proxyGeo: THREE.BufferGeometry | null = null;
 const proxyMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
 
@@ -58,6 +65,22 @@ function createShadowProxy(): THREE.Mesh {
   return m;
 }
 
+function release(world: World): void {
+  const shared = toyMaterial();
+  world.group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh)) return;
+    o.geometry.dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    const m = o.material as THREE.Material & { map?: THREE.Texture | null };
+    if (m === shared) return;
+    m.map?.dispose();
+    // texturas usadas só dentro do shader
+    (m.userData.textures as THREE.Texture[] | undefined)?.forEach((t) => t.dispose());
+    m.dispose();
+  });
+  world.dispose?.();
+}
+
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(58, 1, 0.1, 900);
@@ -70,6 +93,7 @@ export class Stage {
   private readonly sun = new THREE.DirectionalLight('#fff0d6', 3.1);
   private readonly lowEnd: boolean;
   private world: World | null = null;
+  private worldId = '';
   private pickups: Pickups | null = null;
   private actors: Actor[] = [];
   private readonly models = new Map<string, { kart: KartModel; driver: DriverModel }>();
@@ -97,7 +121,10 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
-    this.scene.add(createSky(this.renderer, this.scene));
+    const sky = createSky(this.renderer, this.scene);
+    sky.traverse((o) => o.layers.enable(REFLECTED));
+    this.sun.layers.enable(REFLECTED);
+    this.scene.add(sky);
     this.scene.environmentIntensity = 0.78;
     this.scene.fog = new THREE.Fog('#a9d8f5', 90, 430);
     this.setupSun(this.sun, this.lowEnd ? 1024 : 2048, 34);
@@ -135,9 +162,19 @@ export class Stage {
     g.add(podium);
   }
 
+  hasTrack(track: Track): boolean {
+    return this.worldId === track.data.id;
+  }
+
+  /** Monta o cenário da pista e joga fora o anterior: só um mundo fica na memória. */
   loadTrack(track: Track): void {
-    if (this.world) return;
-    this.world = createVila(track, this.lowEnd ? 'low' : 'high');
+    if (this.hasTrack(track)) return;
+    if (this.world) {
+      this.scene.remove(this.world.group);
+      release(this.world);
+    }
+    this.world = WORLDS[track.data.id](track, this.lowEnd ? 'low' : 'high');
+    this.worldId = track.data.id;
     this.scene.add(this.world.group);
   }
 
@@ -159,7 +196,10 @@ export class Stage {
   /** Monta os karts da corrida. `drivers[i]` dirige `race.karts[i]`. */
   setRace(race: Race, drivers: Driver[]): void {
     for (const a of this.actors) this.scene.remove(a.root);
-    if (this.pickups) this.scene.remove(this.pickups.group);
+    if (this.pickups) {
+      this.scene.remove(this.pickups.group);
+      this.pickups.dispose();
+    }
     if (this.preview) this.garage.remove(this.preview.node);
     this.preview = null;
     const blobMat = new THREE.MeshBasicMaterial({ map: glowTexture(), color: '#101828', transparent: true, opacity: 0.62, depthWrite: false });
@@ -176,7 +216,7 @@ export class Stage {
       const flames = createFlames();
       const bubble = createBubble();
       kart.root.add(flames, bubble);
-      const blob = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 4.3).rotateX(-Math.PI / 2), blobMat);
+      const blob = new THREE.Mesh(blobGeo, blobMat);
       blob.position.y = 0.1;
       root.add(kart.root, blob);
       this.scene.add(root);
@@ -240,14 +280,15 @@ export class Stage {
     flameTime.value = this.time;
     race.karts.forEach((k, i) => this.poseActor(this.actors[i], k, alpha, dt, race));
     this.pickups?.update(this.time, dt);
-    this.world?.update(this.time);
     this.particles.update(dt);
     this.moveCamera(race, dt);
+    this.world?.update(this.time, this.camera.position);
     this.shift = lerp(this.shift, this.sideStep ? 1 : 0, Math.min(1, dt * 4));
     if (this.shift > 0.01) {
       const wide = innerWidth > innerHeight;
       this.camera.setViewOffset(innerWidth, innerHeight, wide ? innerWidth * 0.23 * this.shift : 0, wide ? 0 : innerHeight * 0.2 * this.shift, innerWidth, innerHeight);
     }
+    this.world?.reflect?.(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.camera.clearViewOffset();
   }
@@ -259,7 +300,10 @@ export class Stage {
     const h = turn(a.ph, k.heading, alpha);
     a.root.position.set(x, 0, z);
     a.root.rotation.y = h;
-    a.kart.root.position.y = 0.06 + y;
+    // zebra alta: o kart sobe nela em vez de atravessar
+    const over = Math.abs(k.lat);
+    const climb = (this.world?.curb ?? 0) * smooth(5.0, 5.9, over) * smooth(8.2, 7.2, over);
+    a.kart.root.position.y = 0.06 + Math.max(y, climb);
     a.blob.scale.setScalar(1 - Math.min(0.5, y * 0.2));
 
     const ease = Math.min(1, dt * 8);
@@ -416,6 +460,7 @@ export class Stage {
     const avg = this.slow / this.samples;
     this.slow = this.samples = 0;
     const min = Math.min(0.8, this.maxRatio);
+    if (avg > 21 && this.world?.lighten?.()) return;
     if (avg > 21 && this.ratio > min) this.ratio = Math.max(min, this.ratio * 0.86);
     else if (avg > 30 && this.sun.shadow.mapSize.x > 1024) {
       this.sun.shadow.mapSize.set(1024, 1024);

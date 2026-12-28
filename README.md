@@ -6,14 +6,14 @@ também como app instalado (PWA), do mesmo jeito que o [Raul's World](https://gi
 Jogar: https://neybarao.github.io/raul-kart/
 
 ## O que já funciona
-- Uma pista completa, a **Vila dos Brinquedos**, com o traçado exato do layout (469 m, 3 voltas).
+- Duas pistas completas, com o traçado exato do layout e 3 voltas: **Vila dos Brinquedos** (469 m) e **Praia dos Coqueiros** (440 m).
 - Os **8 pilotos e 8 karts** em 3D. Dá para escolher qualquer um; os outros sete são os rivais.
 - Direção assistida: o kart acelera sozinho e a criança só usa as setas. Soltando tudo, ele termina a corrida.
 - Estrelas e distância enchem o **nitro**. As caixas-surpresa dão **mola** (pulo com impulso) ou **bolha** (proteção).
 - Contagem, voltas, classificação, minimapa, pausa, ajustes e tela de chegada sem mensagem punitiva.
 - Som e música originais, sintetizados na hora (`src/audio.ts`).
 
-As outras sete pistas aparecem no menu como "Em breve". Os traçados delas já estão em `src/data/tracks/` e
+As outras seis pistas aparecem no menu como "Em breve". Os traçados delas já estão em `src/data/tracks/` e
 os testes simulam uma corrida em cada um; falta o cenário 3D.
 
 ## Controles
@@ -38,7 +38,9 @@ Cada push na `main` testa e publica no GitHub Pages (`.github/workflows/deploy.y
 ## Estrutura
 - `src/game/`: regras e física (sem desenho). Os números de jogabilidade ficam em `config.ts`.
 - `src/render/`: Three.js. `toy.ts` (material e formas macias), `kartModel.ts` (KartBase), `driverModel.ts`,
-  `trackMesh.ts` (asfalto, zebras e cercas), `vila.ts` e `props.ts` (cenário), `stage.ts` (câmera, luz, efeitos).
+  `trackMesh.ts` (asfalto, zebras e cercas), `scenery.ts` (o que os mundos têm em comum), `vila.ts` e `props.ts`,
+  `praia.ts`, `beachProps.ts` e `water.ts` (cenários), `stage.ts` (câmera, luz, efeitos).
+  Mundo novo: uma função que devolve `World`, registrada em `WORLDS` (`stage.ts`), e `data` em `src/data/tracks.ts`.
 - `src/ui/`: telas e HUD em HTML. `src/data/`: pilotos e pistas.
 - `docs/`: especificações originais. `tools/import_material.py` converte o material de referência em dados e miniaturas.
 
@@ -69,7 +71,8 @@ uma versão simples por código no lugar.
 | Particles | estrelas, nitro, grama, confete |
 | Motion blur | versão leve: linhas de velocidade e câmera abrindo no turbo |
 | Color grade | dentro do tone mapping, sem custo extra |
-| Planar reflection, volumetric light | ainda não: ficam para as pistas com água, gelo e floresta |
+| Planar reflection | no mar da Praia dos Coqueiros; desliga sozinho se o aparelho não acompanhar |
+| Volumetric light | ainda não: fica para a pista da floresta |
 
 ## Diferenças em relação às especificações
 - As caixas-surpresa não estavam no layout; foram postas entre os grupos de estrelas (`ITEM_BOXES` em `config.ts`).
