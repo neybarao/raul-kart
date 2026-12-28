@@ -6,6 +6,7 @@ export interface Settings {
   assist: boolean;
   reducedMotion: boolean;
   driver: string;
+  track: string;
 }
 
 const KEY = 'raul-kart';
@@ -15,6 +16,7 @@ function load(): Settings {
     music: true, sound: true, vibration: true, assist: true,
     reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
     driver: '01',
+    track: '01',
   };
   try {
     return { ...base, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };

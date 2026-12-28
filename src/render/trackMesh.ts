@@ -66,7 +66,15 @@ export interface RoadMesh {
   time: { value: number };
 }
 
-export function createRoad(track: Track): RoadMesh {
+export interface RoadLook {
+  color: string;
+  /** tracejado no meio da pista */
+  dash: boolean;
+  /** areia espalhada nas beiradas, de 0 a 1 */
+  sand: number;
+}
+
+export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', dash: true, sand: 0 }): RoadMesh {
   const across = [-6.6, -4.4, -2.2, 0, 2.2, 4.4, 6.6];
   const n = track.count;
   const pos: number[] = [];
@@ -101,7 +109,8 @@ export function createRoad(track: Track): RoadMesh {
   const grain = noiseCanvas(size, [128, 64, 32], 5);
   const surf = surfaceTexture(size, grain, 1.1);
   const time = { value: 0 };
-  const m = new THREE.MeshStandardMaterial({ color: '#6d6a72', roughness: 0.86 });
+  const m = new THREE.MeshStandardMaterial({ color: look.color, roughness: 0.86 });
+  m.userData.textures = [surf];
   const boosts = track.data.boosts.map((b) => new THREE.Vector4(b.s, b.length, b.width, 0));
   m.onBeforeCompile = (shader) => {
     shader.uniforms.surf = { value: surf };
@@ -136,7 +145,7 @@ export function createRoad(track: Track): RoadMesh {
         diffuseColor.rgb *= 1.0 + 0.07 * exp(-pow(abs(lat) - 2.6, 2.0));
         float wear = 0.84 + 0.22 * fine.b;
         float edge = band(abs(lat), 5.45, 5.72);
-        float dash = band(abs(lat), -1.0, 0.13) * band(mod(s, 7.0), 0.0, 3.0);
+        float dash = ${look.dash ? '1.0' : '0.0'} * band(abs(lat), -1.0, 0.13) * band(mod(s, 7.0), 0.0, 3.0);
         float start = 1.0 - smoothstep(9.0, 10.0, abs(s - trackLength * step(trackLength * 0.5, s)));
         float line = max(edge, dash * (1.0 - start));
         // grid de largada
@@ -152,6 +161,8 @@ export function createRoad(track: Track): RoadMesh {
         float sq = mod(floor(lat / 0.8) + floor((ds + 1.2) / 0.8), 2.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.05), vec3(0.95), sq) * wear, chk);
         paintRough = max(line, chk);
+        ${look.sand > 0 ? `float drift = smoothstep(5.0, 6.5, abs(lat) + (texture2D(surf, vXZ * 0.05).b - 0.5) * 3.2) * ${look.sand.toFixed(2)};
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.58, 0.32) * (0.85 + 0.3 * fine.b), drift);` : ''}
         // faixas de nitro: placa turquesa com setas que correm
         for (int i = 0; i < ${boosts.length}; i++) {
           float bs = s - boosts[i].x;
@@ -177,13 +188,18 @@ export function createRoad(track: Track): RoadMesh {
   };
   const mesh = new THREE.Mesh(g, m);
   mesh.receiveShadow = true;
+  // o texto do shader muda com o visual da pista, então cada um tem o próprio programa
+  m.customProgramCacheKey = () => `road-${boosts.length}-${look.dash}-${look.sand}`;
   return { mesh, time };
 }
 
-/** Zebra gordinha dos dois lados, vermelha e creme como nas referências. */
-export function addCurbs(add: (x: number, z: number, fn: (b: Builder) => void) => void, track: Track, colors: [string, string]): void {
-  const profile: [number, number][] = [[-0.42, 0.02], [-0.4, 0.13], [-0.27, 0.21], [0, 0.235], [0.27, 0.21], [0.4, 0.13], [0.42, -0.05]];
-  const count = Math.round(track.length / 2.1 / 2) * 2;
+const LOW_CURB: [number, number][] = [[-0.42, 0.02], [-0.4, 0.13], [-0.27, 0.21], [0, 0.235], [0.27, 0.21], [0.4, 0.13], [0.42, -0.05]];
+
+/** Zebra gordinha dos dois lados, com as cores e o perfil (deslocamento, altura) de cada mundo. */
+export function addCurbs(
+  add: (x: number, z: number, fn: (b: Builder) => void) => void, track: Track, colors: string[], profile = LOW_CURB, center = 6.42, block = 2.1,
+): void {
+  const count = Math.round(track.length / block / colors.length) * colors.length;
   const len = track.length / count;
   for (const side of [-1, 1]) {
     for (let i = 0; i < count; i++) {
@@ -196,7 +212,7 @@ export function addCurbs(add: (x: number, z: number, fn: (b: Builder) => void) =
         const s = (i + t) * len;
         const c = track.at(s);
         profile.forEach(([px, py], j) => {
-          const lat = side * 6.42 + px * k;
+          const lat = side * center + px * k;
           pos.push(c.x - c.tz * lat, py * k, c.z + c.tx * lat);
           const a = profile[Math.max(0, j - 1)];
           const b = profile[Math.min(profile.length - 1, j + 1)];
@@ -224,8 +240,8 @@ export function addCurbs(add: (x: number, z: number, fn: (b: Builder) => void) =
       const e2 = [0, 1, 2].map((k) => pos[c * 3 + k] - pos[a * 3 + k]);
       const up = nor[0] * (e1[1] * e2[2] - e1[2] * e2[1]) + nor[1] * (e1[2] * e2[0] - e1[0] * e2[2]) + nor[2] * (e1[0] * e2[1] - e1[1] * e2[0]);
       g.setIndex(up < 0 ? idx.map((_, k) => idx[k - (k % 3) + [0, 2, 1][k % 3]]) : idx);
-      const mid = track.at((i + 0.5) * len, side * 6.42);
-      add(mid.x, mid.z, (bl) => bl.add(g, colors[i % 2], 0.5));
+      const mid = track.at((i + 0.5) * len, side * center);
+      add(mid.x, mid.z, (bl) => bl.add(g, colors[i % colors.length], 0.5));
     }
   }
 }

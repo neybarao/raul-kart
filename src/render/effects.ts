@@ -115,9 +115,10 @@ export function createFlames(): THREE.Group {
   return g;
 }
 
+const bubbleGeo = new THREE.SphereGeometry(1.75, 32, 22);
 export function createBubble(): THREE.Mesh {
   const m = new THREE.Mesh(
-    new THREE.SphereGeometry(1.75, 32, 22),
+    bubbleGeo,
     new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
       uniforms: { time: flameTime },
@@ -188,6 +189,10 @@ export class Pickups {
       this.group.add(node);
       this.items.push({ p, node, pop: 1 });
     }
+  }
+
+  dispose(): void {
+    for (const { node } of this.items) (node.children[0] as THREE.Mesh).geometry.dispose();
   }
 
   update(t: number, dt: number): void {

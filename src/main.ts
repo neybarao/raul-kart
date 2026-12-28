@@ -3,7 +3,7 @@ import '@fontsource-variable/nunito/wght.css';
 import './ui/style.css';
 import { applyVolumes, play, setEngine, startMusic, stopMusic, suspendAudio, unlockAudio } from './audio';
 import { DRIVERS, type Driver } from './data/drivers';
-import { TRACKS } from './data/tracks';
+import type { TrackEntry } from './data/tracks';
 import { Race } from './game/race';
 import { Track } from './game/track';
 import { Input, type Action } from './input';
@@ -16,7 +16,8 @@ import { Ui } from './ui/ui';
 const STEP = 1 / 60;
 const MAX_FRAME = 0.1;
 
-const track = new Track(TRACKS[0].data!);
+let track: Track;
+let loading = true;
 let race: Race | null = null;
 let grid: Driver[] = [];
 let driver = DRIVERS[0];
@@ -35,6 +36,9 @@ const ui = new Ui({
     play('tap');
   },
   driver: (d) => (driver = d),
+  track: (t: TrackEntry) => {
+    if (track?.data.id !== t.id) track = new Track(t.data!);
+  },
   start,
   pause,
   resume,
@@ -70,8 +74,24 @@ function applySettings(): void {
   if (race) race.player.assist = settings.assist;
 }
 
-function start(): void {
+/** Prepara o cenário da pista escolhida, com o aviso na tela enquanto isso. */
+async function prepare(): Promise<void> {
+  if (stage.hasTrack(track)) return;
+  loading = true;
+  notice.hidden = false;
+  // dois quadros: o aviso precisa aparecer antes do trabalho pesado
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 30)));
+  stage.loadTrack(track);
+  stage.warmUp();
+  notice.hidden = true;
+  loading = false;
+  previous = performance.now();
+}
+
+async function start(): Promise<void> {
+  if (loading) return;
   unlockAudio();
+  await prepare();
   // os sete colegas entram em ordem sorteada
   const others = DRIVERS.filter((d) => d !== driver).sort(() => Math.random() - 0.5);
   grid = [driver, ...others];
@@ -166,6 +186,7 @@ function handleEvents(r: Race): void {
   }
 }
 
+const notice = document.getElementById('loading')!;
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const stage = new Stage(canvas);
 let accumulator = 0;
@@ -227,7 +248,8 @@ void Promise.allSettled([document.fonts.load('40px "Lilita One"'), loadPilots(DR
   for (const x of r) if (x.status === 'rejected') console.error(x.reason);
   stage.loadTrack(track);
   stage.warmUp();
-  document.getElementById('loading')?.remove();
+  loading = false;
+  notice.hidden = true;
   previous = performance.now();
   requestAnimationFrame(loop);
   Object.assign(window, { __kart: { ready: true, frame, stage, input, start, ui, stop: () => (running = false), race: () => race } });

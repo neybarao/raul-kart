@@ -1,6 +1,6 @@
 // Telas e HUD em HTML, por cima da cena 3D.
 import { DRIVERS, type Driver } from '../data/drivers';
-import { TRACKS } from '../data/tracks';
+import { TRACKS, type TrackEntry } from '../data/tracks';
 import type { Race } from '../game/race';
 import type { Track } from '../game/track';
 import { NITRO } from '../game/config';
@@ -12,6 +12,7 @@ export type Screen = 'drivers' | 'tracks' | 'race' | 'pause' | 'confirm' | 'sett
 export interface UiEvents {
   tap(): void;
   driver(d: Driver): void;
+  track(t: TrackEntry): void;
   start(): void;
   resume(): void;
   pause(): void;
@@ -41,7 +42,7 @@ const html = /* html */ `
 <section id="tracks" class="pick" hidden>
   <header><button class="plate square" data-do="drivers" aria-label="Voltar">${icons.back}</button><h1>Escolha a pista</h1></header>
   <div class="cards" role="radiogroup" aria-label="Pistas">
-    ${TRACKS.map((t) => `<button class="card plate" role="radio" aria-checked="${t.id === '01'}" ${t.data ? '' : 'disabled'}><span class="pic" style='background-image:url("./thumbs/mundo-${t.id}.webp${V}")'></span><span class="name">${t.name}</span>${t.data ? `<span class="tick">${icons.check}</span>` : '<span class="soon">Em breve</span>'}</button>`).join('')}
+    ${TRACKS.map((t) => `<button class="card plate" role="radio" aria-checked="false" data-track="${t.id}" ${t.data ? '' : 'disabled'}><span class="pic" style='background-image:url("./thumbs/mundo-${t.id}.webp${V}")'></span><span class="name">${t.name}</span>${t.data ? `<span class="tick">${icons.check}</span>` : '<span class="soon">Em breve</span>'}</button>`).join('')}
   </div>
   <footer><button class="cta" data-do="start">${icons.flag} Correr!</button></footer>
 </section>
@@ -95,6 +96,7 @@ export class Ui {
     press('.item', () => on.item());
     this.syncSettings();
     this.chooseDriver(settings.driver);
+    this.chooseTrack(settings.track);
   }
 
   $<T extends Element = HTMLElement>(sel: string): T {
@@ -107,6 +109,9 @@ export class Ui {
     if (el.dataset.driver) {
       this.on.tap();
       this.chooseDriver(el.dataset.driver);
+    } else if (el.dataset.track) {
+      this.on.tap();
+      this.chooseTrack(el.dataset.track);
     } else if (el.dataset.set) {
       const k = el.dataset.set as 'music';
       settings[k] = !settings[k];
@@ -162,6 +167,14 @@ export class Ui {
     settings.driver = d.id;
     save();
     this.on.driver(d);
+  }
+
+  private chooseTrack(id: string): void {
+    const t = TRACKS.find((x) => x.id === id && x.data) ?? TRACKS[0];
+    for (const c of this.root.querySelectorAll<HTMLElement>('[data-track]')) c.setAttribute('aria-checked', String(c.dataset.track === t.id));
+    settings.track = t.id;
+    save();
+    this.on.track(t);
   }
 
   /** Espaço livre para a vitrine 3D na tela de pilotos. */
