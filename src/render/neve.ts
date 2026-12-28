@@ -31,7 +31,7 @@ export function createNeve(track: Track, quality: 'high' | 'low'): World {
     const d = Math.abs(sd);
     // ondas fofas logo depois da cerca
     const fluff = 0.5 + 0.5 * Math.sin(x * 0.31 + 1.7 * Math.sin(z * 0.12)) * Math.cos(z * 0.27 + 1.3 * Math.sin(x * 0.15));
-    let h = 1.25 * smooth(10.8, 16, d) * fluff;
+    let h = (0.9 * smooth(10.8, 14, d) + 1.3 * smooth(13, 21, d)) * fluff;
     if (sd > 0) {
       h *= 1 - 0.85 * smooth(17, 11, Math.hypot(x - lodge.x, z - lodge.z));
       return h + 2.2 * smooth(24, 12, Math.hypot(x - peaks.x, z - peaks.z));
@@ -231,6 +231,8 @@ export function createNeve(track: Track, quality: 'high' | 'low'): World {
 
   // ---------- pinheiros ----------
   const trees: THREE.Matrix4[] = [];
+  /** Frente do chalé: fica aberta para ele aparecer desde a largada. */
+  const porch = (x: number, z: number) => x > 48 && x < 106 && z > lodge.z + 6 && z < 124;
   const plant = (x: number, z: number, k: number) => {
     busy.push([x, z, 1.9 * k]);
     trees.push(mat(x, height(x, z) - 0.2, z, 0, r() * 6.28, 0, k, k * (0.95 + r() * 0.2), k));
@@ -239,7 +241,7 @@ export function createNeve(track: Track, quality: 'high' | 'low'): World {
     const lat = (i % 3 === 2 ? 1 : -1) * (14.6 + r() * 3);
     const p = track.at(s, lat);
     const k = 0.75 + r() * 0.75;
-    if (Math.abs(field(p.x, p.z)) > 13.4 && free(p.x, p.z, 1.9 * k)) plant(p.x, p.z, k);
+    if (Math.abs(field(p.x, p.z)) > 13.4 && !porch(p.x, p.z) && free(p.x, p.z, 1.9 * k)) plant(p.x, p.z, k);
   }
   for (let i = 0; i < 26; i++) {
     const a = i * 2.4;
@@ -247,6 +249,14 @@ export function createNeve(track: Track, quality: 'high' | 'low'): World {
     const [x, z] = [valley.x + Math.cos(a) * q, valley.z + Math.sin(a) * q * 0.85];
     const k = 0.85 + r() * 0.75;
     if (field(x, z) > 15 && free(x, z, 1.5 * k)) plant(x, z, k);
+  }
+  // capões soltos no miolo
+  for (let i = 0, n = 0; i < 700 && n < 24; i++) {
+    const [x, z] = [40 + r() * 150, 30 + r() * 95];
+    const k = 0.6 + r() * 0.65;
+    if (field(x, z) < 15 || !free(x, z, 2.4 * k) || porch(x, z) || (Math.abs(z - 56) < 6 && x < 92)) continue;
+    n++;
+    plant(x, z, k);
   }
   for (let i = 0, n = 0; i < 2600 && n < (high ? 210 : 120); i++) {
     const x = X0 + 30 + r() * (SIZE - 90);
@@ -322,8 +332,8 @@ function createAlpineSky(): SkyLook {
           c = mix(c, vec3(0.05, 0.27, 0.88), smoothstep(0.28, 0.95, h));
           float a = acos(clamp(dot(d, sun), -1.0, 1.0));
           if (env > 0.5) {
-            c = mix(vec3(dot(c, vec3(0.33))), c, 0.55) * 1.2 + vec3(1.0, 0.9, 0.7) * smoothstep(0.09, 0.04, a) * 5.0;
-            c = mix(c, vec3(0.50, 0.60, 0.82), smoothstep(0.02, -0.12, d.y));
+            c = mix(vec3(dot(c, vec3(0.33))), c, 0.55) * 1.2 + vec3(1.0, 0.9, 0.7) * smoothstep(0.09, 0.04, a) * 12.0;
+            c = mix(c, vec3(0.62, 0.65, 0.80), smoothstep(0.02, -0.12, d.y));
           } else {
             // disco, halo e raios curtos
             vec3 u = normalize(cross(sun, vec3(0.0, 1.0, 0.0)));
@@ -407,7 +417,7 @@ function createGround(height: (x: number, z: number) => number, high: boolean): 
         float mid = texture2D(surf, vSpot.xz * 0.027).b;
         // encosta e baixada azuladas, topo dos montes claro
         float lit = clamp(smoothstep(0.80, 1.0, vUp) * 0.75 + (mid - 0.5) * 0.7 + 0.18, 0.0, 1.0);
-        diffuseColor.rgb = mix(vec3(0.52, 0.63, 0.90), vec3(0.78, 0.83, 0.93), lit) * (0.94 + 0.12 * fine.b);`,
+        diffuseColor.rgb = mix(vec3(0.53, 0.61, 0.89), vec3(0.82, 0.835, 0.92), lit) * (0.94 + 0.12 * fine.b);`,
       )
       .replace('#include <normal_fragment_maps>', 'vec2 bump = (fine.rg - 0.5) * 0.4;\nnormal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, bump.y, 0.0)).xyz);')
       .replace(

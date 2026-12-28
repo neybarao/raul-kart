@@ -398,7 +398,7 @@ export function snowGate(b: Builder, gate: number): void {
     b.add(g, i % 2 ? CREAM : SCARLET, 0.42);
   }
   for (const s of [-1, 1]) b.add(new THREE.SphereGeometry(1, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2), snow, SNOW_ROUGH, mat(s * (gate + 0.5), 0, 0, 0, 0, 0, 2.5, 0.75, 2.3));
-  b.add(extrude(starShape(1.75, 0.98), 0.5, 0.34), '#ffbf1f', 0.35, mat(0, TOP + 0.35, 1.45));
+  b.add(extrude(starShape(1.75, 0.98), 0.5, 0.34), new THREE.Color(1.7, 0.72, 0.03), 0.35, mat(0, TOP + 0.35, 1.45));
   for (const s of [-1, 1]) b.add(new THREE.CylinderGeometry(0.07, 0.07, 1.6, 7), '#c99a5c', 0.8, mat(s * 3.2, 9.1, 0.35));
   b.add(box(8.5, 2.9, 0.4, 0.25), LOG, 0.7, mat(0, 7.45, 0.35));
   for (let i = 0; i < 7; i++) b.add(sphere(12, 7), snow, SNOW_ROUGH, mat(-3.75 + i * 1.25, 8.95, 0.35, 0, 0, 0, 0.85, 0.24 + (i % 3) * 0.06, 0.36));
