@@ -8,6 +8,7 @@ import { Race } from './game/race';
 import { Track } from './game/track';
 import { Input, type Action } from './input';
 import { setBusy, setupFullscreen, setupPWA } from './pwa';
+import { loadPilots } from './render/pilotModel';
 import { Stage } from './render/stage';
 import { save, settings } from './settings';
 import { Ui } from './ui/ui';
@@ -221,8 +222,9 @@ document.addEventListener('visibilitychange', () => {
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 
 applySettings();
-// o letreiro da pista é desenhado com a fonte do jogo, então ela precisa ter chegado
-void document.fonts.load('40px "Lilita One"').finally(() => {
+// o letreiro da pista é desenhado com a fonte do jogo, então ela precisa ter chegado, assim como os pilotos
+void Promise.allSettled([document.fonts.load('40px "Lilita One"'), loadPilots(DRIVERS.flatMap((d) => d.sheet ?? []))]).then((r) => {
+  for (const x of r) if (x.status === 'rejected') console.error(x.reason);
   stage.loadTrack(track);
   stage.warmUp();
   document.getElementById('loading')?.remove();

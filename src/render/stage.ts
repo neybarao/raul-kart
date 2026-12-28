@@ -286,8 +286,7 @@ export class Stage {
 
     a.happy = Math.max(0, a.happy - dt);
     const joy = a.happy > 0 || k.boosting || k.finished;
-    a.driver.laugh.visible = joy;
-    a.driver.smile.visible = !joy;
+    a.driver.setLaugh(joy);
     a.driver.head.rotation.set(
       joy ? -0.08 : 0,
       lerp(a.driver.head.rotation.y, -k.steer * 0.42 + (k.finished ? Math.sin(this.time * 2) * 0.35 : 0), ease),
@@ -382,8 +381,7 @@ export class Stage {
     const hop = Math.max(0, 1 - t * 2.4);
     node.position.y = this.reducedMotion ? 0 : Math.sin((1 - hop) * Math.PI) * 0.35 * (hop > 0 ? 1 : 0);
     const joy = t < 1.6;
-    driver.laugh.visible = joy;
-    driver.smile.visible = !joy;
+    driver.setLaugh(joy);
     driver.head.rotation.set(0, Math.sin(this.time * 0.9) * 0.18, Math.sin(this.time * 1.3) * 0.05);
 
     const w = innerWidth;

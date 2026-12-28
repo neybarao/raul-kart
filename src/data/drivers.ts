@@ -5,6 +5,8 @@ export type Hair = 'curls' | 'buns' | 'swept' | 'bob' | 'waves' | 'braids' | 'ca
 export interface Driver {
   id: string;
   name: string;
+  /** arquivos em public/pilots, gerados da folha de personagem */
+  sheet?: string;
   skin: string;
   hairColor: string;
   hair: Hair;
@@ -27,7 +29,7 @@ const CREAM = '#fbe9cb';
 
 export const DRIVERS: Driver[] = [
   {
-    id: '01', name: 'Raul', skin: '#f0a56f', hairColor: '#96421a', hair: 'curls',
+    id: '01', name: 'Raul', sheet: 'raul', skin: '#f0a56f', hairColor: '#96421a', hair: 'curls',
     shirt: '#c4202a', shorts: '#c39a63', shoes: '#cc2630', emblem: 'star',
     kart: { main: '#d8272c', bumper: '#d8272c', side: CREAM, stripe: '#f79a1c', seat: '#cf2228', hood: CREAM, accent: '#f58a1f' },
   },

@@ -43,8 +43,18 @@ Cada push na `main` testa e publica no GitHub Pages (`.github/workflows/deploy.y
 - `docs/`: especificações originais. `tools/import_material.py` converte o material de referência em dados e miniaturas.
 
 ## Modelos 3D
-Karts, pilotos e cenário são modelados por código a partir das folhas de referência. Não há arquivo GLB, então o jogo
-baixa rápido. Trocar um piloto por um modelo GLB no futuro mexe só em `driverModel.ts`.
+Karts e cenário são modelados por código a partir das folhas de referência.
+
+O Raul é feito da própria folha de personagem: `tools/pilot_mesh.py` tira o volume das silhuetas de frente e de perfil
+e projeta a arte original em volta (frente, lado e costas). O resultado fica em `public/pilots`. Para refazer:
+
+```
+pip install numpy scipy scikit-image pillow fast-simplification
+python3 tools/pilot_mesh.py raul <pasta com as folhas>
+```
+
+Os outros sete ainda usam o modelo antigo de `driverModel.ts`, até ganharem suas medidas em `PILOTS` e o campo `sheet`
+em `src/data/drivers.ts`.
 
 ## Efeitos visuais
 | Efeito | Como está |
