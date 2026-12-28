@@ -37,6 +37,14 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** Mapa de reflexos e luz ambiente tirado de uma cena só com o céu. */
+export function bakeSky(renderer: THREE.WebGLRenderer, env: THREE.Scene): THREE.WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const out = pmrem.fromScene(env, 0.02, 0.1, 1000);
+  pmrem.dispose();
+  return out;
+}
+
 export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): THREE.Group {
   const group = new THREE.Group();
   const make = (env: number) =>
@@ -50,9 +58,7 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   const envScene = new THREE.Scene();
   const envSky = make(1);
   envScene.add(envSky);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.02, 0.1, 1000).texture;
-  pmrem.dispose();
+  scene.environment = bakeSky(renderer, envScene).texture;
   envSky.geometry.dispose();
 
   const dome = make(0);
