@@ -14,11 +14,12 @@ import { box } from './props';
 import { createBosque } from './bosque';
 import { createPraia } from './praia';
 import { smooth, type World } from './scenery';
+import { createToscana } from './toscana';
 import { createVila } from './vila';
 import { REFLECTED } from './water';
 
 /** Construtor do cenário de cada pista, pelo id dela. */
-const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque };
+const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque, '08': createToscana };
 
 const HAZE = { color: '#a9d8f5', near: 90, far: 430 };
 

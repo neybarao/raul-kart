@@ -69,7 +69,8 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   return group;
 }
 
-function createClouds(): THREE.Mesh {
+/** Nuvens gordinhas em volta do mapa; `lit` é a cor do lado do sol e `shade`, a de baixo. */
+export function createClouds(lit = new THREE.Vector3(1.08, 1.06, 1.03), shade = new THREE.Vector3(0.55, 0.76, 1.0)): THREE.Mesh {
   const r = rng(21);
   const b = new Builder();
   const puff = new THREE.IcosahedronGeometry(1, 3);
@@ -91,15 +92,15 @@ function createClouds(): THREE.Mesh {
   const m = new THREE.ShaderMaterial({
     vertexShader: `varying vec3 vN; varying vec3 vP;
       void main() { vN = normal; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec3 vN; uniform vec3 sun;
+    fragmentShader: `varying vec3 vN; uniform vec3 sun; uniform vec3 lit; uniform vec3 shade;
       void main() {
         vec3 n = normalize(vN);
         float l = smoothstep(-0.7, 0.8, n.y * 0.8 + dot(n, sun) * 0.5);
-        gl_FragColor = vec4(mix(vec3(0.55, 0.76, 1.0), vec3(1.08, 1.06, 1.03), l), 1.0);
+        gl_FragColor = vec4(mix(shade, lit, l), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
-    uniforms: { sun: { value: SUN } },
+    uniforms: { sun: { value: SUN }, lit: { value: lit }, shade: { value: shade } },
   });
   const mesh = new THREE.Mesh(b.build(), m);
   mesh.frustumCulled = false;

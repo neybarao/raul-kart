@@ -2,6 +2,7 @@ import type { TrackData } from '../game/track';
 import vila from './tracks/01-vila-dos-brinquedos.json';
 import praia from './tracks/02-praia-dos-coqueiros.json';
 import bosque from './tracks/03-bosque-encantado.json';
+import toscana from './tracks/08-colinas-da-toscana.json';
 
 /** `data` só existe nas pistas que já têm cenário 3D. As outras aparecem no menu como "Em breve". */
 export interface TrackEntry {
@@ -18,5 +19,5 @@ export const TRACKS: TrackEntry[] = [
   { id: '05', name: 'Reino das Bolinhas' },
   { id: '06', name: 'Aquário Azul' },
   { id: '07', name: 'Neve no Chile' },
-  { id: '08', name: 'Colinas da Toscana' },
+  { id: '08', name: 'Colinas da Toscana', data: toscana },
 ];
