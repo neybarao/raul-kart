@@ -46,7 +46,7 @@ Cada push na `main` testa e publica no GitHub Pages (`.github/workflows/deploy.y
 Karts e cenário são modelados por código a partir das folhas de referência.
 
 O Raul é feito da própria folha de personagem: `tools/pilot_mesh.py` tira o volume das silhuetas de frente e de perfil
-e projeta a arte original em volta (frente, lado e costas). O resultado fica em `public/pilots`. Para refazer:
+e projeta a arte original em volta (frente, lado e costas). Cada cacho é uma concha com o recorte do próprio cacho da folha. O resultado fica em `public/pilots`. Para refazer:
 
 ```
 pip install numpy scipy scikit-image pillow fast-simplification

@@ -81,9 +81,19 @@ export function pilotMaterial(a: PilotAsset): THREE.MeshStandardMaterial & { use
         `// rindo, o canto do olho não pode vir do perfil, que tem o olho aberto
         float side = vArt.y * (1.0 - vArt.w * step(0.001, dot(uLaugh, uLaugh)));
         vec3 art = (mix(texture2D(uArt, vFrontSide.xy), texture2D(uArt, vFrontSide.xy + uLaugh), vArt.w).rgb * vArt.x + texture2D(uArt, vFrontSide.zw).rgb * side + texture2D(uArt, vBack).rgb * vArt.z) / max(0.001, vArt.x + side + vArt.z);
+        #ifdef TONE_MAPPING
+        // desfaz a curva de cor do jogo (sky.ts), para a arte chegar à tela com as cores da folha
+        float l = dot(art, vec3(0.2126, 0.7152, 0.0722));
+        art -= mix(vec3(-0.002, 0.001, 0.010), vec3(0.014, 0.005, -0.010), smoothstep(0.0, 0.7, l));
+        art = max(vec3(0.0), mix(vec3(l), art, 1.0 / 1.16));
+        vec3 k = 1.0 - 0.52 * art;
+        art = (sqrt(k * k + 0.48 * art) - k) / 0.24 / toneMappingExposure;
+        #endif
         diffuseColor.rgb = art;`,
       )
-      .replace('#include <opaque_fragment>', 'outgoingLight = mix(art, outgoingLight, 0.4);\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', `// só a intensidade da luz, sem mudar o tom da arte
+        const vec3 grey = vec3(0.2126, 0.7152, 0.0722);
+        outgoingLight = art * mix(1.0, clamp(dot(outgoingLight, grey) / max(0.004, dot(art, grey)), 0.0, 1.8), 0.3);\n#include <opaque_fragment>`);
   };
   return m;
 }
