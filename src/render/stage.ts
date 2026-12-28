@@ -12,13 +12,14 @@ import { bakeSky, createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
 import { createBosque } from './bosque';
+import { createNeve } from './neve';
 import { createPraia } from './praia';
 import { smooth, type World } from './scenery';
 import { createVila } from './vila';
 import { REFLECTED } from './water';
 
 /** Construtor do cenário de cada pista, pelo id dela. */
-const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque };
+const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque, '07': createNeve };
 
 const HAZE = { color: '#a9d8f5', near: 90, far: 430 };
 
@@ -106,6 +107,7 @@ export class Stage {
   private ownEnv: THREE.WebGLRenderTarget | null = null;
   private readonly lowEnd: boolean;
   private world: World | null = null;
+  private dust = DUST;
   private worldId = '';
   private pickups: Pickups | null = null;
   private actors: Actor[] = [];
@@ -190,6 +192,7 @@ export class Stage {
     }
     this.world = WORLDS[track.data.id](track, this.lowEnd ? 'low' : 'high');
     this.worldId = track.data.id;
+    this.dust = this.world.dust?.map(C) ?? DUST;
     this.scene.add(this.world.group);
     const { color, near, far } = this.world.haze ?? HAZE;
     const fog = this.scene.fog as THREE.Fog;
@@ -394,7 +397,7 @@ export class Stage {
     a.bubble.scale.setScalar(1 + Math.sin(this.time * 4) * 0.02);
 
     if (k.onGrass && k.speed > 5 && Math.random() < dt * 26) {
-      this.particles.emit(this.tmp.set(x - Math.sin(h) * 1.2 + (Math.random() - 0.5) * 1.6, 0.25, z - Math.cos(h) * 1.2 + (Math.random() - 0.5) * 1.6), [(Math.random() - 0.5) * 1.5, 1.6, (Math.random() - 0.5) * 1.5], DUST[Math.random() < 0.5 ? 0 : 1], 0.5, 0.6, 1);
+      this.particles.emit(this.tmp.set(x - Math.sin(h) * 1.2 + (Math.random() - 0.5) * 1.6, 0.25, z - Math.cos(h) * 1.2 + (Math.random() - 0.5) * 1.6), [(Math.random() - 0.5) * 1.5, 1.6, (Math.random() - 0.5) * 1.5], this.dust[Math.random() < 0.5 ? 0 : 1], 0.5, 0.6, 1);
     }
   }
 

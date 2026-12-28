@@ -69,7 +69,7 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   return group;
 }
 
-function createClouds(): THREE.Mesh {
+export function createClouds(): THREE.Mesh {
   const r = rng(21);
   const b = new Builder();
   const puff = new THREE.IcosahedronGeometry(1, 3);

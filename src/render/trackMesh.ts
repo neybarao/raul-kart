@@ -108,6 +108,8 @@ export interface RoadLook {
   edge?: [number, number, number];
   /** sombra de folhas pintada na pista, de 0 a 1: a sombra de verdade só alcança uns 30 m */
   dapple?: number;
+  /** trecho de shader que repinta o piso de um mundo, depois das linhas e antes do nitro */
+  paint?: string;
 }
 
 export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', dash: true, sand: 0 }): RoadMesh {
@@ -203,6 +205,7 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.58, 0.32) * (0.85 + 0.3 * fine.b), drift);` : ''}
         ${look.dapple ? `float leafy = max(texture2D(shade, vXZ / 27.0).r, texture2D(shade, vXZ.yx / 41.0 + 0.3).r * 0.8);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.57, 0.62), leafy * ${look.dapple.toFixed(2)});` : ''}
+        ${look.paint ?? ''}
         // faixas de nitro: placa turquesa com setas que correm
         for (int i = 0; i < ${boosts.length}; i++) {
           float bs = s - boosts[i].x;
@@ -229,7 +232,7 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
   const mesh = new THREE.Mesh(g, m);
   mesh.receiveShadow = true;
   // o texto do shader muda com o visual da pista, então cada um tem o próprio programa
-  m.customProgramCacheKey = () => `road-${boosts.length}-${look.dash}-${look.sand}-${look.edge}-${look.dapple}`;
+  m.customProgramCacheKey = () => `road-${boosts.length}-${look.dash}-${look.sand}-${look.edge}-${look.dapple}-${look.paint ?? ''}`;
   return { mesh, time };
 }
 

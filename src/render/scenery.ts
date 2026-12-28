@@ -31,6 +31,8 @@ export interface World {
   haze?: { color: string; near: number; far: number };
   /** Céu e luz próprios da pista; sem isto valem o céu azul e o sol do meio-dia. */
   sky?: SkyLook;
+  /** Cores do pó levantado fora da pista; sem isto, terra e grama. */
+  dust?: string[];
   /** Libera o que não está na árvore de `group`. */
   dispose?(): void;
 }
