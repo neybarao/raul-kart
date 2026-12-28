@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DRIVE } from '../src/game/config';
 import { Race } from '../src/game/race';
 import { Track, type TrackData } from '../src/game/track';
+import { Mood, type Feeling } from '../src/render/mood';
 
 const dir = new URL('../src/data/tracks/', import.meta.url);
 const tracks = readdirSync(dir).sort().map((f) => new Track(JSON.parse(readFileSync(new URL(f, dir), 'utf8')) as TrackData));
@@ -94,5 +95,63 @@ describe('corrida', () => {
     expect(race.player.lat).toBeLessThan(-3.5);
     run(race, 2.2, () => 1);
     expect(race.player.lat).toBeGreaterThan(1.5);
+  });
+});
+
+describe('humor do piloto', () => {
+  const calm: Feeling = { steer: 0, joy: false, flying: false, countdown: 0, finished: false };
+  const live = (m: Mood, seconds: number, f: Partial<Feeling> = {}, each?: () => void) => {
+    for (let t = 0; t < seconds; t += DT) {
+      m.update(DT, { ...calm, ...f });
+      each?.();
+    }
+  };
+
+  it('pisca de vez em quando e abre os olhos de novo', () => {
+    const m = new Mood(seeded());
+    let closed = 0;
+    let blinks = 0;
+    live(m, 30, {}, () => {
+      if (m.blink > 0.9 && !closed) blinks++;
+      closed = m.blink > 0.9 ? 1 : 0;
+    });
+    expect(blinks).toBeGreaterThan(4);
+    expect(blinks).toBeLessThan(20);
+  });
+
+  it('olha para dentro da curva e se concentra', () => {
+    const m = new Mood(seeded());
+    live(m, 1, { steer: 1 });
+    // a direita do piloto é a esquerda de quem o vê de frente
+    expect(m.lookX).toBeLessThan(-0.9);
+    expect(m.face).toBe('brave');
+  });
+
+  it('se assusta no esbarrão e volta a sorrir', () => {
+    const m = new Mood(seeded());
+    m.startle();
+    live(m, 0.2);
+    expect(m.face).toBe('wow');
+    live(m, 1);
+    expect(m.face).toBe('smile');
+  });
+
+  it('fica triste por pouco tempo ao ser ultrapassado, sem repetir em seguida', () => {
+    const m = new Mood(seeded());
+    m.overtaken();
+    live(m, 0.2);
+    expect(m.face).toBe('sad');
+    live(m, 1.5);
+    m.overtaken();
+    live(m, 0.2);
+    expect(m.face).toBe('smile');
+  });
+
+  it('comemora na chegada de braços para cima, em qualquer colocação', () => {
+    const m = new Mood(seeded());
+    m.overtaken();
+    live(m, 1.5, { finished: true });
+    expect(m.face).toBe('laugh');
+    expect(m.cheer).toBeGreaterThan(0.95);
   });
 });

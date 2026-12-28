@@ -48,6 +48,10 @@ Karts e cenário são modelados por código a partir das folhas de referência.
 Os oito pilotos são feitos da própria folha de personagem: `tools/pilot_mesh.py` tira o volume das silhuetas de frente e
 de perfil e projeta a arte original em volta (frente, lado e costas). O que se solta da cabeça vira peça própria: cachos do
 Raul, coques da Luna, óculos do Bento, presilha da Mei, tranças da Maya, aba do boné do Tom, orelhas e focinho do Nunu.
+Se a pasta tiver `<nome>-frente.png`, `<nome>-perfil.png` e `<nome>-costas.png`, a textura vem dessas imagens grandes,
+encaixadas sobre a folha; as medidas continuam as da folha. As outras quatro expressões saem da parte de baixo da folha.
+A íris é retirada da arte e desenhada no shader (`pilotModel.ts`), para o olho se mexer, piscar e brilhar.
+`mood.ts` decide a expressão: riso no turbo e na chegada, susto no esbarrão, concentração na curva, tristeza curta ao ser passado.
 O resultado fica em `public/pilots`. Para refazer um deles:
 
 ```
