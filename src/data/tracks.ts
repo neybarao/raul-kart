@@ -1,0 +1,20 @@
+import type { TrackData } from '../game/track';
+import vila from './tracks/01-vila-dos-brinquedos.json';
+
+/** `data` só existe nas pistas que já têm cenário 3D. As outras aparecem no menu como "Em breve". */
+export interface TrackEntry {
+  id: string;
+  name: string;
+  data?: TrackData;
+}
+
+export const TRACKS: TrackEntry[] = [
+  { id: '01', name: 'Vila dos Brinquedos', data: vila },
+  { id: '02', name: 'Praia dos Coqueiros' },
+  { id: '03', name: 'Bosque Encantado' },
+  { id: '04', name: 'Parque das Cachoeiras' },
+  { id: '05', name: 'Reino das Bolinhas' },
+  { id: '06', name: 'Aquário Azul' },
+  { id: '07', name: 'Neve no Chile' },
+  { id: '08', name: 'Colinas da Toscana' },
+];

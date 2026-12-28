@@ -1,0 +1,266 @@
+// Asfalto, zebras e cercas gerados a partir da linha central. As faixas pintadas (bordas, tracejado,
+// largada e nitro) são desenhadas no shader, então ficam nítidas de perto e de longe.
+import * as THREE from 'three';
+import type { Track } from '../game/track';
+import { Builder, mat, rng } from './toy';
+
+/** Ruído suave que se repete sem emenda, em tons de cinza. */
+export function noiseCanvas(size: number, octaves: number[], seed: number): Float32Array {
+  const r = rng(seed);
+  const out = new Float32Array(size * size);
+  let sum = 0;
+  octaves.forEach((cells, o) => {
+    const amp = 1 / (o + 1);
+    sum += amp;
+    const grid = Float32Array.from({ length: cells * cells }, () => r());
+    for (let y = 0; y < size; y++) {
+      const fy = (y / size) * cells;
+      const y0 = Math.floor(fy);
+      const ty = fy - y0;
+      const sy = ty * ty * (3 - 2 * ty);
+      for (let x = 0; x < size; x++) {
+        const fx = (x / size) * cells;
+        const x0 = Math.floor(fx);
+        const tx = fx - x0;
+        const sx = tx * tx * (3 - 2 * tx);
+        const g = (i: number, j: number) => grid[(i % cells) + (j % cells) * cells];
+        const a = g(x0, y0) + (g(x0 + 1, y0) - g(x0, y0)) * sx;
+        const b = g(x0, y0 + 1) + (g(x0 + 1, y0 + 1) - g(x0, y0 + 1)) * sx;
+        out[x + y * size] += (a + (b - a) * sy) * amp;
+      }
+    }
+  });
+  for (let i = 0; i < out.length; i++) out[i] /= sum;
+  return out;
+}
+
+function texture(size: number, pixel: (i: number, x: number, y: number) => [number, number, number]): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const [r, g, b] = pixel(i, i % size, Math.floor(i / size));
+    data.set([r * 255, g * 255, b * 255, 255], i * 4);
+  }
+  const t = new THREE.DataTexture(data, size, size);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 8;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Textura única com normal em RG e altura em B: serve de normal, rugosidade e oclusão. */
+export function surfaceTexture(size: number, height: Float32Array, strength: number): THREE.DataTexture {
+  return texture(size, (i, x, y) => {
+    const h = (dx: number, dy: number) => height[((x + dx + size) % size) + ((y + dy + size) % size) * size];
+    const nx = (h(-1, 0) - h(1, 0)) * strength;
+    const ny = (h(0, -1) - h(0, 1)) * strength;
+    const l = Math.hypot(nx, ny, 1);
+    return [(nx / l) * 0.5 + 0.5, (ny / l) * 0.5 + 0.5, height[i]];
+  });
+}
+
+export interface RoadMesh {
+  mesh: THREE.Mesh;
+  time: { value: number };
+}
+
+export function createRoad(track: Track): RoadMesh {
+  const across = [-6.6, -4.4, -2.2, 0, 2.2, 4.4, 6.6];
+  const n = track.count;
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i <= n; i++) {
+    const s = i * track.step;
+    for (const lat of across) {
+      const p = track.at(s, lat);
+      pos.push(p.x, 0.03 + 0.05 * (1 - (lat / 6.6) ** 2), p.z);
+      uv.push(lat, s);
+    }
+    if (i === n) break;
+    for (let k = 0; k < across.length - 1; k++) {
+      const a = i * across.length + k;
+      const b = a + across.length;
+      idx.push(a, a + 1, b, a + 1, b + 1, b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  if (g.getAttribute('normal').getY(0) < 0) {
+    for (let i = 0; i < idx.length; i += 3) [idx[i], idx[i + 1]] = [idx[i + 1], idx[i]];
+    g.setIndex(idx);
+    g.computeVertexNormals();
+  }
+
+  const size = 256;
+  const grain = noiseCanvas(size, [128, 64, 32], 5);
+  const surf = surfaceTexture(size, grain, 1.1);
+  const time = { value: 0 };
+  const m = new THREE.MeshStandardMaterial({ color: '#6d6a72', roughness: 0.86 });
+  const boosts = track.data.boosts.map((b) => new THREE.Vector4(b.s, b.length, b.width, 0));
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.surf = { value: surf };
+    shader.uniforms.time = time;
+    shader.uniforms.trackLength = { value: track.length };
+    shader.uniforms.boosts = { value: boosts };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vRoad;\nvarying vec2 vXZ;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad = uv; vXZ = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        /* glsl */ `#include <common>
+        varying vec2 vRoad; varying vec2 vXZ;
+        uniform sampler2D surf; uniform float time; uniform float trackLength;
+        uniform vec4 boosts[${boosts.length}];
+        float paintRough = 0.0; float padGlow = 0.0;
+        // faixa com borda suave do tamanho de um pixel
+        float band(float x, float a, float b) {
+          float w = fwidth(x) + 0.001;
+          return smoothstep(a - w, a + w, x) * (1.0 - smoothstep(b - w, b + w, x));
+        }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        /* glsl */ `#include <color_fragment>
+        float lat = vRoad.x; float s = vRoad.y;
+        vec3 fine = texture2D(surf, vXZ * 0.42).rgb;
+        float wide = texture2D(surf, vXZ * 0.013).b;
+        diffuseColor.rgb *= 0.80 + 0.26 * fine.b + 0.28 * (wide - 0.5);
+        // marcas mais claras onde os karts passam
+        diffuseColor.rgb *= 1.0 + 0.07 * exp(-pow(abs(lat) - 2.6, 2.0));
+        float wear = 0.84 + 0.22 * fine.b;
+        float edge = band(abs(lat), 5.45, 5.72);
+        float dash = band(abs(lat), -1.0, 0.13) * band(mod(s, 7.0), 0.0, 3.0);
+        float start = 1.0 - smoothstep(9.0, 10.0, abs(s - trackLength * step(trackLength * 0.5, s)));
+        float line = max(edge, dash * (1.0 - start));
+        // grid de largada
+        float sb = s - trackLength;
+        float cell = mod(-sb - 6.0 + 1.9, 5.0);
+        float inGrid = step(-24.5, sb) * step(sb, -4.0);
+        float slot = band(abs(abs(lat) - 2.7), -1.0, 1.35) * band(cell, 0.0, 0.16) * inGrid;
+        line = max(line * (1.0 - inGrid * band(abs(lat), -1.0, 0.3)), slot);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.91, 0.86) * wear, line);
+        // quadriculado da chegada
+        float ds = s - trackLength * step(trackLength * 0.5, s);
+        float chk = band(ds, -1.2, 1.2) * band(abs(lat), -1.0, 5.72);
+        float sq = mod(floor(lat / 0.8) + floor((ds + 1.2) / 0.8), 2.0);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.05), vec3(0.95), sq) * wear, chk);
+        paintRough = max(line, chk);
+        // faixas de nitro: placa turquesa com setas que correm
+        for (int i = 0; i < ${boosts.length}; i++) {
+          float bs = s - boosts[i].x;
+          float inside = band(abs(bs), -1.0, boosts[i].y * 0.5) * band(abs(lat), -1.0, boosts[i].z * 0.5);
+          float rim = inside * (1.0 - band(abs(bs), -1.0, boosts[i].y * 0.5 - 0.22) * band(abs(lat), -1.0, boosts[i].z * 0.5 - 0.22));
+          float w = bs - time * 5.0 + abs(mod(lat + 5.0, 3.334) - 1.667) * 1.1;
+          float arrow = smoothstep(0.42, 0.50, abs(fract(w / 2.4) - 0.5) + 0.0) ;
+          arrow = 1.0 - smoothstep(0.20, 0.25, abs(fract(w / 2.4) - 0.5));
+          vec3 pad = mix(vec3(0.01, 0.36, 0.55), vec3(0.10, 0.92, 1.0), arrow);
+          pad = mix(pad, vec3(1.0, 0.80, 0.12), rim);
+          diffuseColor.rgb = mix(diffuseColor.rgb, pad, inside);
+          padGlow = max(padGlow, inside * (0.12 + arrow * 0.5) * (1.0 - rim));
+          paintRough = max(paintRough, inside);
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(0.98 - 0.22 * fine.b, 0.5, paintRough);')
+      .replace(
+        '#include <normal_fragment_maps>',
+        /* glsl */ `vec2 bump = (fine.rg - 0.5) * 0.7 * (1.0 - paintRough * 0.7);
+        normal = normalize(normal + (viewMatrix * vec4(bump.x, 0.0, bump.y, 0.0)).xyz);`,
+      )
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.05, 0.75, 0.95) * padGlow;');
+  };
+  const mesh = new THREE.Mesh(g, m);
+  mesh.receiveShadow = true;
+  return { mesh, time };
+}
+
+/** Zebra gordinha dos dois lados, vermelha e creme como nas referências. */
+export function addCurbs(add: (x: number, z: number, fn: (b: Builder) => void) => void, track: Track, colors: [string, string]): void {
+  const profile: [number, number][] = [[-0.42, 0.02], [-0.4, 0.13], [-0.27, 0.21], [0, 0.235], [0.27, 0.21], [0.4, 0.13], [0.42, -0.05]];
+  const count = Math.round(track.length / 2.1 / 2) * 2;
+  const len = track.length / count;
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < count; i++) {
+      const pos: number[] = [];
+      const nor: number[] = [];
+      const idx: number[] = [];
+      // cada gomo tem as pontas arredondadas, como peças encaixadas
+      const cuts = [[0.0, 0.86], [0.05, 1], [0.5, 1], [0.95, 1], [1.0, 0.86]];
+      cuts.forEach(([t, k]) => {
+        const s = (i + t) * len;
+        const c = track.at(s);
+        profile.forEach(([px, py], j) => {
+          const lat = side * 6.42 + px * k;
+          pos.push(c.x - c.tz * lat, py * k, c.z + c.tx * lat);
+          const a = profile[Math.max(0, j - 1)];
+          const b = profile[Math.min(profile.length - 1, j + 1)];
+          let nx = -(b[1] - a[1]);
+          let ny = b[0] - a[0];
+          const l = Math.hypot(nx, ny);
+          nx /= l;
+          ny /= l;
+          const nt = t === 0 ? -0.5 : t === 1 ? 0.5 : 0;
+          nor.push(-c.tz * nx + c.tx * nt, ny, c.tx * nx + c.tz * nt);
+        });
+      });
+      const w = profile.length;
+      for (let r = 0; r < cuts.length - 1; r++)
+        for (let j = 0; j < w - 1; j++) {
+          const a = r * w + j;
+          idx.push(a, a + w, a + 1, a + 1, a + w, a + w + 1);
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      // garante a face para cima
+      const [a, b, c] = idx;
+      const e1 = [0, 1, 2].map((k) => pos[b * 3 + k] - pos[a * 3 + k]);
+      const e2 = [0, 1, 2].map((k) => pos[c * 3 + k] - pos[a * 3 + k]);
+      const up = nor[0] * (e1[1] * e2[2] - e1[2] * e2[1]) + nor[1] * (e1[2] * e2[0] - e1[0] * e2[2]) + nor[2] * (e1[0] * e2[1] - e1[1] * e2[0]);
+      g.setIndex(up < 0 ? idx.map((_, k) => idx[k - (k % 3) + [0, 2, 1][k % 3]]) : idx);
+      const mid = track.at((i + 0.5) * len, side * 6.42);
+      add(mid.x, mid.z, (bl) => bl.add(g, colors[i % 2], 0.5));
+    }
+  }
+}
+
+/** Cerca macia: postes amarelos com barra creme por fora, cerquinha branca por dentro. */
+export function addFences(add: (x: number, z: number, fn: (b: Builder) => void) => void, track: Track): void {
+  const LAT = 10.5;
+  const posts = Math.round(track.length / 5);
+  const step = track.length / posts;
+  const post = new THREE.CapsuleGeometry(0.24, 0.62, 3, 10);
+  const foot = new THREE.CylinderGeometry(0.3, 0.33, 0.2, 14);
+  const rail = new THREE.CylinderGeometry(0.115, 0.115, 1, 8, 1, true).rotateX(Math.PI / 2);
+  const picket = new THREE.CapsuleGeometry(0.13, 0.55, 2, 6);
+  const slat = new THREE.CylinderGeometry(0.05, 0.05, 1, 6, 1, true).rotateX(Math.PI / 2);
+  for (let i = 0; i < posts; i++) {
+    const s = i * step;
+    // por fora
+    const p = track.at(s, -LAT);
+    const q = track.at(s + step, -LAT);
+    const yaw = Math.atan2(q.x - p.x, q.z - p.z);
+    const len = Math.hypot(q.x - p.x, q.z - p.z);
+    add(p.x, p.z, (b) => {
+      b.add(post, '#ffbf1f', 0.42, mat(p.x, 0.52, p.z, 0, yaw, 0));
+      b.add(foot, '#f0a315', 0.5, mat(p.x, 0.1, p.z));
+      b.add(rail, '#fdf0d6', 0.45, mat((p.x + q.x) / 2, 0.68, (p.z + q.z) / 2, 0, yaw, 0, 1, 1, len));
+    });
+    // por dentro
+    const a = track.at(s, LAT);
+    const c = track.at(s + step, LAT);
+    const ya = Math.atan2(c.x - a.x, c.z - a.z);
+    const la = Math.hypot(c.x - a.x, c.z - a.z);
+    add(a.x, a.z, (b) => {
+      const n = 5;
+      for (let k = 0; k < n; k++) b.add(picket, '#fff3df', 0.55, mat(a.x + ((c.x - a.x) * k) / n, 0.36, a.z + ((c.z - a.z) * k) / n, 0, ya, 0, 0.7, 1, 1.1));
+      for (const h of [0.28, 0.52]) b.add(slat, '#f7e6c9', 0.55, mat((a.x + c.x) / 2, h, (a.z + c.z) / 2, 0, ya, 0, 1, 1, la));
+    });
+  }
+}
