@@ -5,6 +5,18 @@ import * as P from './props';
 import { Builder, extrude, mat, rng, toyMaterial, tube } from './toy';
 import { REFLECTED } from './water';
 
+export interface SkyLook {
+  /** entra no lugar do céu padrão; quem cria move com a câmera, se precisar */
+  dome: THREE.Object3D;
+  /** cena pequena de onde sai o mapa de reflexos e de luz ambiente */
+  env: THREE.Scene;
+  ambient: number;
+  /** direção de onde vem a luz do sol, com a cor e a força dela */
+  light: THREE.Vector3;
+  color: string;
+  intensity: number;
+}
+
 export interface World {
   group: THREE.Group;
   /** altura da zebra que o kart sobe ao sair da pista; 0 = não sobe */
@@ -17,6 +29,8 @@ export interface World {
   lighten?(): boolean;
   /** Cor da névoa ao longe e onde ela começa e termina. */
   haze?: { color: string; near: number; far: number };
+  /** Céu e luz próprios da pista; sem isto valem o céu azul e o sol do meio-dia. */
+  sky?: SkyLook;
   /** Libera o que não está na árvore de `group`. */
   dispose?(): void;
 }
