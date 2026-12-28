@@ -105,7 +105,7 @@ export function createFlames(): THREE.Group {
   for (const s of [-1, 1]) {
     for (const [m, w, l] of [[flameOuter, 1.15, 1], [flameInner, 0.75, 1.5]] as const) {
       const f = new THREE.Mesh(flameGeo, m);
-      f.position.set(s * 0.36, 0.55, -1.27);
+      f.position.set(s * 0.3, 0.2, -1.3);
       f.scale.set(w, w, l);
       f.userData.length = l;
       g.add(f);

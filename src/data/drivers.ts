@@ -31,7 +31,7 @@ export const DRIVERS: Driver[] = [
   {
     id: '01', name: 'Raul', sheet: 'raul', skin: '#f0a56f', hairColor: '#96421a', hair: 'curls',
     shirt: '#c4202a', shorts: '#c39a63', shoes: '#cc2630', emblem: 'star',
-    kart: { main: '#d8272c', bumper: '#d8272c', side: CREAM, stripe: '#f79a1c', seat: '#cf2228', hood: CREAM, accent: '#f58a1f' },
+    kart: { main: '#c91c1c', bumper: '#c91c1c', side: CREAM, stripe: '#f5a01c', seat: '#b81a1c', hood: CREAM, accent: '#f58a1f' },
   },
   {
     id: '02', name: 'Luna', skin: '#93522c', hairColor: '#35201a', hair: 'buns',
