@@ -91,7 +91,7 @@ const BLOOMS: [number, number, number, number, number][] = [[0.1, 0.98, 0.62, 0,
 
 export function hibiscusBush(b: Builder, detail: Detail): void {
   bush(b, detail);
-  for (const [x, y, z, yaw, k] of BLOOMS) b.at(mat(x, y, z, 0, yaw, 0, k), () => b.at(mat(0, 0, 0, 0.8, 0, 0), () => hibiscus(b, detail)));
+  for (const [x, y, z, yaw, k] of BLOOMS) b.at(mat(x, detail === 'near' ? y : y * 0.72, z, 0, yaw, 0, k), () => b.at(mat(0, 0, 0, 0.8, 0, 0), () => hibiscus(b, detail)));
 }
 
 /** Copa redonda dos morros. */
