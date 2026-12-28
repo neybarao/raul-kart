@@ -7,7 +7,8 @@
     <meta name="description" content="Corrida de kart em 3D com o Raul e seus amigos." />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="./icons/apple-touch-icon-512.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -15,7 +16,8 @@
     <title>Raul Kart</title>
     <style>
       html, body { margin: 0; height: 100%; background: #08bfd9; }
-      #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 800 22px system-ui, sans-serif; color: #152b57; }
+      #loading { position: fixed; inset: 0; display: grid; place-items: center; font: 800 22px system-ui, sans-serif; color: #152b57; background: #08bfd9; z-index: 5; }
+      #loading[hidden] { display: none; }
     </style>
   </head>
   <body>
