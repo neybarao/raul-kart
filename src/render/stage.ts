@@ -11,6 +11,7 @@ import { Mood } from './mood';
 import { bakeSky, createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
+import { createAquario } from './aquario';
 import { createBosque } from './bosque';
 import { createCachoeiras } from './cachoeiras';
 import { createPraia } from './praia';

@@ -86,5 +86,6 @@ tempo real só alcança cerca de 30 m.
 
 ## Diferenças em relação às especificações
 - As caixas-surpresa não estavam no layout; foram postas entre os grupos de estrelas (`ITEM_BOXES` em `config.ts`).
+- Os peixes e a raia do Aquário Azul são desenhos próprios: os da ilustração lembravam personagens de um filme conhecido.
 - Os rivais não tiram estrelas nem caixas da pista, para a criança sempre encontrar as dela.
 - Remapear teclas ainda não existe.
