@@ -34,11 +34,11 @@ export function noiseCanvas(size: number, octaves: number[], seed: number): Floa
   return out;
 }
 
-function texture(size: number, pixel: (i: number, x: number, y: number) => [number, number, number]): THREE.DataTexture {
+function texture(size: number, pixel: (i: number, x: number, y: number) => [number, number, number, number]): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
   for (let i = 0; i < size * size; i++) {
-    const [r, g, b] = pixel(i, i % size, Math.floor(i / size));
-    data.set([r * 255, g * 255, b * 255, 255], i * 4);
+    const [r, g, b, a] = pixel(i, i % size, Math.floor(i / size));
+    data.set([r * 255, g * 255, b * 255, a * 255], i * 4);
   }
   const t = new THREE.DataTexture(data, size, size);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -50,15 +50,70 @@ function texture(size: number, pixel: (i: number, x: number, y: number) => [numb
   return t;
 }
 
-/** Textura única com normal em RG e altura em B: serve de normal, rugosidade e oclusão. */
-export function surfaceTexture(size: number, height: Float32Array, strength: number): THREE.DataTexture {
+/** Textura única com normal em RG e altura em B; `broad` vai no alfa, para as manchas largas não mostrarem o desenho fino ampliado. */
+export function surfaceTexture(size: number, height: Float32Array, strength: number, broad = height): THREE.DataTexture {
   return texture(size, (i, x, y) => {
     const h = (dx: number, dy: number) => height[((x + dx + size) % size) + ((y + dy + size) % size) * size];
     const nx = (h(-1, 0) - h(1, 0)) * strength;
     const ny = (h(0, -1) - h(0, 1)) * strength;
     const l = Math.hypot(nx, ny, 1);
-    return [(nx / l) * 0.5 + 0.5, (ny / l) * 0.5 + 0.5, height[i]];
+    return [(nx / l) * 0.5 + 0.5, (ny / l) * 0.5 + 0.5, height[i], broad[i]];
   });
+}
+
+/** Altura de um gramado visto de cima: milhares de folhinhas riscadas, sem emenda. Média perto de 0,5, como o ruído. */
+export function turfHeight(size: number): Float32Array {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  const r = rng(17);
+  g.fillStyle = '#4a4a4a';
+  g.fillRect(0, 0, size, size);
+  g.lineCap = 'round';
+  const count = Math.round(size * size * 0.028);
+  for (let i = 0; i < count; i++) {
+    const [x, y, a] = [r() * size, r() * size, r() * 6.283];
+    const len = 9 + r() * 15;
+    const bend = (r() - 0.5) * 8;
+    const [dx, dy] = [Math.cos(a), Math.sin(a)];
+    // as últimas ficam por cima e mais claras
+    const v = Math.round(60 + (i / count) * 85 + r() * 75);
+    g.strokeStyle = `rgb(${v},${v},${v})`;
+    g.lineWidth = 1.3 + r() * 1.5;
+    for (const ox of x < 30 ? [0, size] : x > size - 30 ? [0, -size] : [0])
+      for (const oy of y < 30 ? [0, size] : y > size - 30 ? [0, -size] : [0]) {
+        g.beginPath();
+        g.moveTo(x + ox, y + oy);
+        g.quadraticCurveTo(x + ox + dx * len * 0.5 - dy * bend, y + oy + dy * len * 0.5 + dx * bend, x + ox + dx * len, y + oy + dy * len);
+        g.stroke();
+      }
+  }
+  const px = g.getImageData(0, 0, size, size).data;
+  const soft = noiseCanvas(size, [24, 8], 3);
+  let mean = 0;
+  const out = Float32Array.from({ length: size * size }, (_, i) => (px[i * 4] / 255) * 0.75 + soft[i] * 0.25);
+  for (const v of out) mean += v / out.length;
+  return out.map((v) => Math.min(1, Math.max(0, v - mean + 0.5)));
+}
+
+/** Altura do asfalto: grãos de brita de tamanhos diferentes sobre um fundo fino. */
+function asphaltHeight(size: number): Float32Array {
+  const out = noiseCanvas(size, [256, 128, 64], 5);
+  const r = rng(29);
+  for (let i = 0; i < out.length; i++) out[i] = 0.5 + (out[i] - 0.5) * 0.9;
+  for (let k = 0; k < size * size * 0.03; k++) {
+    const [cx, cy, rad] = [Math.floor(r() * size), Math.floor(r() * size), 0.8 + r() * 1.7];
+    const h = (r() - 0.42) * 0.42;
+    const n = Math.ceil(rad);
+    for (let y = -n; y <= n; y++)
+      for (let x = -n; x <= n; x++) {
+        const d = Math.hypot(x, y) / rad;
+        if (d >= 1) continue;
+        const i = ((cx + x + size) % size) + ((cy + y + size) % size) * size;
+        out[i] = Math.min(1, Math.max(0, out[i] + h * (1 - d * d)));
+      }
+  }
+  return out;
 }
 
 /** Sombra de copa vista no chão: cachos de folhas redondas, sem emenda nas bordas. */
@@ -143,9 +198,7 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
     g.computeVertexNormals();
   }
 
-  const size = 256;
-  const grain = noiseCanvas(size, [128, 64, 32], 5);
-  const surf = surfaceTexture(size, grain, 1.1);
+  const surf = surfaceTexture(512, asphaltHeight(512), 1.5, noiseCanvas(512, [128, 64, 32], 5));
   const time = { value: 0 };
   const m = new THREE.MeshStandardMaterial({ color: look.color, roughness: 0.86 });
   const shade = look.dapple ? leafShade() : null;
@@ -180,10 +233,13 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
         /* glsl */ `#include <color_fragment>
         float lat = vRoad.x; float s = vRoad.y;
         vec3 fine = texture2D(surf, vXZ * 0.42).rgb;
-        float wide = texture2D(surf, vXZ * 0.013).b;
+        float wide = texture2D(surf, vXZ * 0.013).a;
         diffuseColor.rgb *= 0.80 + 0.26 * fine.b + 0.28 * (wide - 0.5);
-        // marcas mais claras onde os karts passam
-        diffuseColor.rgb *= 1.0 + 0.07 * exp(-pow(abs(lat) - 2.6, 2.0));
+        // borracha dos pneus: faixas escuras e falhadas onde os karts passam
+        float rubber = exp(-pow((abs(lat) - 2.6) * 1.1, 2.0)) * smoothstep(0.38, 0.62, texture2D(surf, vec2(lat * 0.09, s * 0.004)).a);
+        diffuseColor.rgb *= 1.03 - 0.17 * rubber;
+        // remendos e manchas largas
+        diffuseColor.rgb *= 0.94 + 0.12 * smoothstep(0.42, 0.58, texture2D(surf, vXZ * 0.0047 + 0.3).a);
         float wear = 0.84 + 0.22 * fine.b;
         float edge = band(abs(lat), 5.45, 5.72);
         float dash = ${look.dash ? '1.0' : '0.0'} * band(abs(lat), -1.0, 0.13) * band(mod(s, 7.0), 0.0, 3.0);
@@ -202,7 +258,7 @@ export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', da
         float sq = mod(floor(lat / 0.8) + floor((ds + 1.2) / 0.8), 2.0);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.05), vec3(0.95), sq) * wear, chk);
         paintRough = max(line, chk);
-        ${look.sand > 0 ? `float drift = smoothstep(5.0, 6.5, abs(lat) + (texture2D(surf, vXZ * 0.05).b - 0.5) * 3.2) * ${look.sand.toFixed(2)};
+        ${look.sand > 0 ? `float drift = smoothstep(5.0, 6.5, abs(lat) + (texture2D(surf, vXZ * 0.05).a - 0.5) * 3.2) * ${look.sand.toFixed(2)};
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.58, 0.32) * (0.85 + 0.3 * fine.b), drift);` : ''}
         ${look.dapple ? `float leafy = max(texture2D(shade, vXZ / 27.0).r, texture2D(shade, vXZ.yx / 41.0 + 0.3).r * 0.8);
         diffuseColor.rgb *= mix(vec3(1.0), vec3(0.62, 0.57, 0.62), leafy * ${look.dapple.toFixed(2)});` : ''}

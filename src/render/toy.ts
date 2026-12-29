@@ -98,11 +98,16 @@ export function softEdges(shader: { fragmentShader: string }, strength = 0.4): v
   );
 }
 
-let shared: THREE.MeshStandardMaterial | null = null;
-export function toyMaterial(): THREE.MeshStandardMaterial {
-  if (shared) return shared;
-  shared = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0 });
-  shared.onBeforeCompile = (shader) => {
+const shared: Partial<Record<'world' | 'kart', THREE.MeshStandardMaterial>> = {};
+/** O material do cenário inteiro; o dos karts é igual, mas separado, para o motion blur saber quem é quem. */
+export function toyMaterial(kind: 'world' | 'kart' = 'world'): THREE.MeshStandardMaterial {
+  const ready = shared[kind];
+  if (ready) return ready;
+  const m = (shared[kind] = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0 }));
+  // pintura dos karts: mais lisa, com o céu refletido
+  const gloss = kind === 'kart' ? '(vRough < 0.5 ? 0.68 : 1.0) * ' : '';
+  if (kind === 'kart') m.envMapIntensity = 1.3;
+  m.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aRough;\nvarying float vRough;\nvarying vec3 vToy;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = aRough; vToy = position;');
@@ -112,6 +117,7 @@ export function toyMaterial(): THREE.MeshStandardMaterial {
         `#include <common>
         varying float vRough;
         varying vec3 vToy;
+        float toyBump = 0.0; float toyWear = 0.0;
         float toyHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
         float toyNoise(vec3 x) {
           vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);
@@ -125,13 +131,34 @@ export function toyMaterial(): THREE.MeshStandardMaterial {
         `#include <color_fragment>
         if (vRough > 0.9) {
           float leaf = toyNoise(vToy * 5.0) * 0.6 + toyNoise(vToy * 13.0) * 0.4;
-          diffuseColor.rgb *= 0.72 + 0.56 * leaf;
-        }`,
+          // folhinhas: só de perto, para não cintilar ao longe
+          float close = 1.0 - smoothstep(0.10, 0.45, length(fwidth(vToy)) * 9.0);
+          vec3 q = vToy * 9.0 + toyNoise(vToy * 4.0) * 2.0;
+          float sprig = mix(0.5, toyNoise(q) * 0.55 + toyNoise(q * 2.3) * 0.45, close);
+          toyBump = sprig * 0.055;
+          diffuseColor.rgb *= (0.72 + 0.56 * leaf) * (0.62 + 0.76 * smoothstep(0.22, 0.78, sprig));
+        }${kind === 'kart' ? '' : ` else {
+          // desgaste leve: nada de cor lisa demais
+          float worn = toyNoise(vToy * 2.3) * 0.6 + toyNoise(vToy * 7.0) * 0.4;
+          diffuseColor.rgb *= 0.95 + 0.10 * worn;
+          toyWear = (worn - 0.5) * 0.22;
+        }`}`,
       )
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
+      .replace('#include <roughnessmap_fragment>', `float roughnessFactor = clamp(${gloss}vRough + toyWear, 0.05, 1.0);`)
+      // relevo das folhas pela inclinação do próprio ruído na tela
+      .replace(
+        '#include <normal_fragment_maps>',
+        `if (vRough > 0.9) {
+          vec3 px = dFdx(vViewPosition); vec3 py = dFdy(vViewPosition);
+          vec3 r1 = cross(py, normal); vec3 r2 = cross(normal, px);
+          float det = dot(px, r1);
+          vec3 slope = sign(det) * (dFdx(toyBump) * r1 + dFdy(toyBump) * r2);
+          normal = normalize(max(abs(det), 1e-9) * normal + slope);
+        }`,
+      );
     softEdges(shader);
   };
-  return shared;
+  return m;
 }
 
 // ---------- formas macias (SDF) ----------

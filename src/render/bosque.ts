@@ -7,7 +7,7 @@ import * as F from './forestProps';
 import { Chunks, createSign, createTufts, GATE_X, scatter, scatterLod, signedDistance, smooth, type World } from './scenery';
 import { Stream, type Bed, type Pond } from './stream';
 import { Builder, mat, rng, softEdges, toyMaterial, tube } from './toy';
-import { addCurbs, createRoad, noiseCanvas, surfaceTexture } from './trackMesh';
+import { addCurbs, createRoad, noiseCanvas, surfaceTexture, turfHeight } from './trackMesh';
 
 const X0 = -130;
 const Z0 = -130;
@@ -325,7 +325,7 @@ export function createBosque(track: Track, quality: 'high' | 'low'): World {
   }
   scatterLod(group, (b) => F.backTree(b, 'near'), (b) => F.backTree(b, 'far'), back, 26, high ? 14 : 4, moving, false);
 
-  group.add(createTufts(track, high ? 5600 : 1700, moving, (x, z) => height(x, z) > 0.25 || height(x, z) < -0.05, '#78bb2c'));
+  group.add(createTufts(track, high ? 13000 : 3600, moving, (x, z) => height(x, z) > 0.25 || height(x, z) < -0.05, '#78bb2c'));
 
   // ---------- raios de sol e luzinhas ----------
   const shafts: Shaft[] = [];
@@ -383,7 +383,7 @@ function createGround(height: (x: number, z: number) => number): THREE.Group {
   full.setIndex(faces(0, w - 1, 0, zs.length - 1));
   full.computeVertexNormals();
 
-  const surf = surfaceTexture(256, noiseCanvas(256, [96, 48, 24, 8], 3), 1.3);
+  const surf = surfaceTexture(512, turfHeight(512), 1.6, noiseCanvas(512, [96, 48, 24, 8], 3));
   const m = new THREE.MeshStandardMaterial({ color: '#68a626', roughness: 0.95 });
   m.userData.textures = [surf];
   m.onBeforeCompile = (s) => {
@@ -395,8 +395,8 @@ function createGround(height: (x: number, z: number) => number): THREE.Group {
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         vec3 fine = texture2D(surf, vSpot.xz * 0.23).rgb;
-        float mid = texture2D(surf, vSpot.xz * 0.031).b;
-        float wide = texture2D(surf, vSpot.xz * 0.0063 + 0.37).b;
+        float mid = texture2D(surf, vSpot.xz * 0.031).a;
+        float wide = texture2D(surf, vSpot.xz * 0.0063 + 0.37).a;
         diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.62, 0.82, 0.7), diffuseColor.rgb * vec3(1.25, 1.1, 0.9), smoothstep(0.35, 0.65, wide * 0.6 + mid * 0.4));
         diffuseColor.rgb *= 0.74 + 0.5 * fine.b;
         // leito e margem do lago

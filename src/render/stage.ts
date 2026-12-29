@@ -1,6 +1,7 @@
 // Palco 3D: renderizador, luz, câmera, karts e efeitos. Lê o estado da corrida, nunca o altera.
 import * as THREE from 'three';
 import type { Driver } from '../data/drivers';
+import { DRIVE } from '../game/config';
 import type { Kart } from '../game/kart';
 import type { Race } from '../game/race';
 import type { Track } from '../game/track';
@@ -9,6 +10,8 @@ import { starPilot } from './pilotModel';
 import { createBubble, createFlames, flameTime, glowTexture, Particles, Pickups } from './effects';
 import { createKart, type KartModel } from './kartModel';
 import { Mood } from './mood';
+import { keepSharp, Post } from './post';
+import { FarShadow, installFarShadow } from './shadows';
 import { bakeSky, createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
@@ -35,6 +38,8 @@ const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> =
   '08': createToscana,
 };
 
+/** metade do lado do quadrado coberto pela sombra em tempo real */
+const NEAR_SHADOW = 28;
 const HAZE = { color: '#a9d8f5', near: 90, far: 430 };
 
 export const KART_SCALE = 1.25;
@@ -58,6 +63,9 @@ interface Actor {
   /** colocação no quadro anterior */
   place: number;
 }
+
+/** o material de brinquedo dos karts é uma cópia: o do cenário precisa borrar */
+const SHARED = new Map<THREE.Material, THREE.Material>([[toyMaterial(), toyMaterial('kart')]]);
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const turn = (a: number, b: number, t: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
@@ -117,6 +125,9 @@ export class Stage {
   private readonly garage = new THREE.Scene();
   private readonly sun = new THREE.DirectionalLight('#fff0d6', 3.1);
   /** céu, luz ambiente e sol de quem não tem os próprios */
+  private readonly far: FarShadow;
+  private readonly post: Post;
+  private drawn = { calls: 0, triangles: 0 };
   private readonly noon: { dome: THREE.Object3D; env: THREE.Texture | null; light: THREE.Vector3 };
   private ownEnv: THREE.WebGLRenderTarget | null = null;
   private readonly lowEnd: boolean;
@@ -129,6 +140,7 @@ export class Stage {
   private preview: { id: string; node: THREE.Group; driver: DriverModel; since: number; mood: Mood } | null = null;
   private camYaw = 0;
   private camKick = 0;
+  private rush = 0;
   private shift = 0;
   private time = 0;
   private ratio: number;
@@ -140,9 +152,10 @@ export class Stage {
 
   constructor(canvas: HTMLCanvasElement) {
     installColorGrade();
+    installFarShadow();
     const touch = matchMedia('(pointer: coarse)').matches;
     this.lowEnd = touch && (navigator.hardwareConcurrency ?? 4) <= 4;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
     this.maxRatio = Math.min(devicePixelRatio || 1, touch ? (this.lowEnd ? 1.5 : 2) : 2);
     this.ratio = this.maxRatio;
     this.renderer.toneMapping = THREE.CustomToneMapping;
@@ -157,8 +170,13 @@ export class Stage {
     this.noon = { dome: sky, env: this.scene.environment, light: SUN.clone() };
     this.scene.environmentIntensity = 0.78;
     this.scene.fog = new THREE.Fog(HAZE.color, HAZE.near, HAZE.far);
-    this.setupSun(this.sun, this.lowEnd ? 1024 : 2048, 34);
-    this.scene.add(this.sun, this.sun.target, this.particles.points);
+    this.setupSun(this.sun, this.lowEnd ? 1024 : 2048, NEAR_SHADOW);
+    this.far = new FarShadow(this.lowEnd ? 1024 : 2048);
+    // a ordem importa: a luz da sombra de longe vem depois do sol
+    this.scene.add(this.sun, this.sun.target, this.far.light, this.far.light.target, this.particles.points);
+    // o iPhone pode informar poucos núcleos mesmo sendo rápido: começa com a oclusão, e `adapt` a desliga se precisar
+    const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+    this.post = new Post(this.renderer, !this.lowEnd || apple);
     this.setupGarage();
     this.resize();
   }
@@ -214,6 +232,7 @@ export class Stage {
     fog.near = near;
     fog.far = far;
     this.applySky(this.world.sky);
+    this.far.bake(this.renderer, this.scene, this.world.group, track, [...this.actors.map((a) => a.root), ...(this.pickups ? [this.pickups.group] : [])]);
   }
 
   /** Troca céu, luz ambiente e sol pelos da pista, ou volta aos de sempre. */
@@ -234,6 +253,7 @@ export class Stage {
     if (!m) {
       m = { kart: createKart(d), driver: createDriver(d) };
       m.kart.body.add(m.driver.root);
+      keepSharp(m.kart.root, SHARED);
       this.models.set(d.id, m);
     }
     return m;
@@ -347,7 +367,9 @@ export class Stage {
       this.camera.setViewOffset(innerWidth, innerHeight, wide ? innerWidth * 0.23 * this.shift : 0, wide ? 0 : innerHeight * 0.2 * this.shift, innerWidth, innerHeight);
     }
     this.world?.reflect?.(this.renderer, this.scene, this.camera);
-    this.renderer.render(this.scene, this.camera);
+    const boost = this.camKick;
+    const shutter = this.reducedMotion || !race.started || race.player.finished ? 0 : (0.018 + 0.010 * boost) * smooth(4, 14, race.player.speed);
+    this.drawn = this.post.race(this.scene, this.camera, dt, shutter);
     this.camera.clearViewOffset();
   }
 
@@ -442,9 +464,11 @@ export class Stage {
       ahead = lerp(ahead, 0, t);
     }
     this.camKick = lerp(this.camKick, k.nitroTime > 0 ? 1 : k.boosting ? 0.6 : 0, Math.min(1, dt * 5));
+    // quanto mais rápido, mais aberta a câmera
+    this.rush = lerp(this.rush, this.reducedMotion || k.finished ? 0 : smooth(8, DRIVE.maxSpeed, k.speed), Math.min(1, dt * 3));
     const kick = this.reducedMotion ? 0 : this.camKick;
     dist += kick * 0.55;
-    this.camera.fov = (portrait ? 66 : 57) + kick * 12;
+    this.camera.fov = (portrait ? 66 : 57) + kick * 12 + this.rush * 4;
     this.camera.updateProjectionMatrix();
     this.particles.scale.value = this.renderer.domElement.height / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     const lift = a.kart.root.position.y * 0.45;
@@ -453,9 +477,9 @@ export class Stage {
     this.camera.lookAt(this.look);
 
     // a sombra acompanha o jogador, em passos do tamanho de um texel para não tremer
-    const f = this.sun.shadow.mapSize.x / 68;
-    const cx = Math.round((p.x + Math.sin(yaw) * 17) * f) / f;
-    const cz = Math.round((p.z + Math.cos(yaw) * 17) * f) / f;
+    const f = this.sun.shadow.mapSize.x / (NEAR_SHADOW * 2);
+    const cx = Math.round((p.x + Math.sin(yaw) * 15) * f) / f;
+    const cz = Math.round((p.z + Math.cos(yaw) * 15) * f) / f;
     this.sun.target.position.set(cx, 0, cz);
     this.sun.position.set(cx, 0, cz).addScaledVector(SUN, 75);
   }
@@ -506,13 +530,14 @@ export class Stage {
     cam.lookAt(0, 0.85, 0);
     cam.setViewOffset(w, hgt, w / 2 - (r.x + r.width / 2), hgt / 2 - (r.y + r.height / 2), w, hgt);
     this.renderer.setClearColor('#000000', 0);
-    this.renderer.render(this.garage, cam);
+    this.post.plain(this.garage, cam);
     cam.clearViewOffset();
   }
 
   resize(): void {
     this.renderer.setPixelRatio(this.ratio);
     this.renderer.setSize(innerWidth, innerHeight, false);
+    this.post.resize();
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
   }
@@ -525,7 +550,7 @@ export class Stage {
     const avg = this.slow / this.samples;
     this.slow = this.samples = 0;
     const min = Math.min(0.8, this.maxRatio);
-    if (avg > 21 && this.world?.lighten?.()) return;
+    if (avg > 21 && (this.post.lighten() || this.world?.lighten?.())) return;
     if (avg > 21 && this.ratio > min) this.ratio = Math.max(min, this.ratio * 0.86);
     else if (avg > 30 && this.sun.shadow.mapSize.x > 1024) {
       this.sun.shadow.mapSize.set(1024, 1024);
@@ -542,7 +567,7 @@ export class Stage {
   }
 
   get stats(): { calls: number; triangles: number; ratio: number } {
-    return { calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, ratio: this.ratio };
+    return { ...this.drawn, ratio: this.ratio };
   }
 }
 
