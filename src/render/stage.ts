@@ -5,6 +5,7 @@ import type { Kart } from '../game/kart';
 import type { Race } from '../game/race';
 import type { Track } from '../game/track';
 import { createDriver, poseArms, type DriverModel } from './driverModel';
+import { starPilot } from './pilotModel';
 import { createBubble, createFlames, flameTime, glowTexture, Particles, Pickups } from './effects';
 import { createKart, type KartModel } from './kartModel';
 import { Mood } from './mood';
@@ -252,6 +253,7 @@ export class Stage {
     }
     if (this.preview) this.garage.remove(this.preview.node);
     this.preview = null;
+    if (drivers[0].sheet) starPilot(drivers[0].sheet);
     const blobMat = new THREE.MeshBasicMaterial({ map: glowTexture(), color: '#101828', transparent: true, opacity: 0.62, depthWrite: false });
     this.actors = race.karts.map((k, i) => {
       const { kart, driver } = this.model(drivers[i]);
@@ -463,6 +465,7 @@ export class Stage {
     this.time += dt;
     if (this.preview?.id !== d.id) {
       if (this.preview) this.garage.remove(this.preview.node);
+      if (d.sheet) starPilot(d.sheet);
       const { kart, driver } = this.model(d);
       kart.root.scale.setScalar(1.6);
       kart.root.position.set(0, 0.02, 0);
