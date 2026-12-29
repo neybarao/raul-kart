@@ -25,6 +25,7 @@ uniform sampler2D reflection;
 uniform float useReflection;
 uniform vec4 area;          // canto x, z e 1 / tamanho
 uniform float level;
+uniform float streaks;
 uniform float time;
 uniform vec3 sun;
 uniform vec3 fogColor;
@@ -66,7 +67,7 @@ void main() {
   // riscos de espuma no meio da água
   float streak = texture2D(surf, vec2(p.x * 0.018 + p.y * 0.006, p.y * 0.085) + vec2(time * 0.004, time * 0.010)).b;
   float patches = texture2D(surf, p * 0.011 + 0.4).b;
-  float foam = smoothstep(0.645, 0.70, streak * 0.75 + patches * 0.35 - 0.04 + (b.b - 0.5) * 0.25) * smoothstep(0.7, 1.6, depth) * 0.6 * (1.0 - smoothstep(60.0, 220.0, dist));
+  float foam = smoothstep(0.645, 0.70, streak * 0.75 + patches * 0.35 - 0.04 + (b.b - 0.5) * 0.25) * smoothstep(0.7, 1.6, depth) * 0.6 * streaks * (1.0 - smoothstep(60.0, 220.0, dist));
 
   // ondinhas que chegam à areia: a borda respira e uma segunda linha vem atrás
   float wob = (a.b - 0.5) * 0.30 + (b.b - 0.5) * 0.22;
@@ -96,8 +97,8 @@ export class Water {
   private readonly uniforms: Record<string, THREE.IUniform>;
   private odd = false;
 
-  /** `ground` é a textura de altura do terreno, que cobre o quadrado que começa em (x0, z0). */
-  constructor(ground: THREE.Texture, x0: number, z0: number, size: number, private readonly level: number, reflection: boolean) {
+  /** `streaks` são os riscos de espuma do mar aberto (0 = água parada). `ground` é a textura de altura do terreno, que cobre o quadrado que começa em (x0, z0). */
+  constructor(ground: THREE.Texture, x0: number, z0: number, size: number, private readonly level: number, reflection: boolean, streaks = 1) {
     this.target = reflection ? new THREE.WebGLRenderTarget(640, 360, { type: THREE.HalfFloatType }) : null;
     this.eye.layers.set(REFLECTED);
     this.uniforms = {
@@ -108,6 +109,7 @@ export class Water {
       mirror: { value: this.mirror },
       area: { value: new THREE.Vector4(x0, z0, 1 / size, 1 / size) },
       level: { value: level },
+      streaks: { value: streaks },
       time: { value: 0 },
       sun: { value: SUN },
       fogColor: { value: new THREE.Color('#a9d8f5') },

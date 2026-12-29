@@ -17,7 +17,7 @@ const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
 
 // ---------- folhas ----------
 
-interface Blade {
+export interface Blade {
   length: number;
   width: number;
   /** ângulo da folha com o chão, no cabo e na ponta (radianos) */
@@ -32,7 +32,7 @@ interface Blade {
 }
 
 /** Folha grossa e arqueada que sai da origem para +Z. */
-function blade({ length, width, from, to, fold, lobes, rows, sides }: Blade): THREE.BufferGeometry {
+export function blade({ length, width, from, to, fold, lobes, rows, sides }: Blade): THREE.BufferGeometry {
   // cada recorte tem uma subida suave e um corte seco, como na ilustração
   const us: number[] = [];
   if (lobes) for (let i = 0; i < lobes; i++) for (const f of [0, 0.5, 0.88]) us.push((i + f) / lobes);

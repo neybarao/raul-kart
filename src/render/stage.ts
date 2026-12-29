@@ -12,6 +12,7 @@ import { createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
 import { createBosque } from './bosque';
+import { createCachoeiras } from './cachoeiras';
 import { createPraia } from './praia';
 import { createReino } from './reino';
 import { smooth, type World } from './scenery';
