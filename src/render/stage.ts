@@ -14,6 +14,7 @@ import { box } from './props';
 import { createAquario } from './aquario';
 import { createBosque } from './bosque';
 import { createCachoeiras } from './cachoeiras';
+import { createNeve } from './neve';
 import { createPraia } from './praia';
 import { createReino } from './reino';
 import { smooth, type World } from './scenery';
@@ -22,7 +23,16 @@ import { createVila } from './vila';
 import { REFLECTED } from './water';
 
 /** Construtor do cenário de cada pista, pelo id dela. */
-const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque, '05': createReino };
+const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = {
+  '01': createVila,
+  '02': createPraia,
+  '03': createBosque,
+  '04': createCachoeiras,
+  '05': createReino,
+  '06': createAquario,
+  '07': createNeve,
+  '08': createToscana,
+};
 
 const HAZE = { color: '#a9d8f5', near: 90, far: 430 };
 

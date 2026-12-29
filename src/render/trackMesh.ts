@@ -108,8 +108,8 @@ export interface RoadLook {
   edge?: [number, number, number];
   /** sombra de folhas pintada na pista, de 0 a 1: a sombra de verdade só alcança uns 30 m */
   dapple?: number;
-  /** GLSL que pinta por cima do asfalto e por baixo das faixas de nitro; enxerga `lat`, `s`, `vXZ` e `diffuseColor` */
-  paint?: { functions: string; main: string };
+  /** GLSL que pinta por cima do asfalto e das linhas e por baixo das faixas de nitro; enxerga `lat`, `s`, `vXZ` e `diffuseColor` */
+  paint?: { functions?: string; main: string };
 }
 
 export function createRoad(track: Track, look: RoadLook = { color: '#6d6a72', dash: true, sand: 0 }): RoadMesh {

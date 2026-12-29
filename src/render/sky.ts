@@ -69,7 +69,8 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   return group;
 }
 
-export function createClouds(): THREE.Mesh {
+/** Nuvens gordinhas em volta do mapa; `lit` é a cor do lado do sol e `shade`, a de baixo. */
+export function createClouds(lit = new THREE.Vector3(1.08, 1.06, 1.03), shade = new THREE.Vector3(0.55, 0.76, 1.0)): THREE.Mesh {
   const r = rng(21);
   const b = new Builder();
   const puff = new THREE.IcosahedronGeometry(1, 3);

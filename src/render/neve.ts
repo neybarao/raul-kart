@@ -47,7 +47,7 @@ export function createNeve(track: Track, quality: 'high' | 'low'): World {
   group.add(createCrags(peaks.x, peaks.z, height(peaks.x, peaks.z) - 1.4));
 
   // ---------- pista ----------
-  const road = createRoad(track, { color: '#ffffff', dash: false, sand: 0, paint: PACKED_SNOW });
+  const road = createRoad(track, { color: '#ffffff', dash: false, sand: 0, paint: { main: PACKED_SNOW } });
   group.add(road.mesh);
   moving.push((t) => (road.time.value = t));
   addCurbs(
