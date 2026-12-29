@@ -18,6 +18,6 @@ export const TRACKS: TrackEntry[] = [
   { id: '04', name: 'Parque das Cachoeiras' },
   { id: '05', name: 'Reino das Bolinhas', data: reino },
   { id: '06', name: 'Aquário Azul' },
-  { id: '07', name: 'Neve no Chile' },
+  { id: '07', name: 'Neve no Chile', data: neve },
   { id: '08', name: 'Colinas da Toscana' },
 ];

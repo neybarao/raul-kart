@@ -70,10 +70,10 @@ uma versão simples por código no lugar.
 |---|---|
 | Procedural noise | asfalto, grama e folhagem |
 | Normal, roughness e AO | normal e rugosidade no asfalto; normal na grama; oclusão simulada nas cores dos vértices |
-| HDRI sky | luz e reflexos gerados a partir do próprio céu do jogo |
+| HDRI sky | luz e reflexos gerados a partir do próprio céu do jogo; a Neve no Chile tem céu próprio, com o sol à vista |
 | Soft shadows | sombra em tempo real acompanhando o jogador |
 | Subsurface scattering | versão leve: luz nas bordas de pele, folhas e plástico |
-| Particles | estrelas, nitro, grama, confete e luzinhas no ar da floresta |
+| Particles | estrelas, nitro, grama, confete, luzinhas no ar da floresta e flocos de neve |
 | Motion blur | versão leve: linhas de velocidade e câmera abrindo no turbo |
 | Color grade | dentro do tone mapping, sem custo extra |
 | Planar reflection | no mar da Praia dos Coqueiros; desliga sozinho se o aparelho não acompanhar |
