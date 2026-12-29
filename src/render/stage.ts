@@ -17,6 +17,7 @@ import { createCachoeiras } from './cachoeiras';
 import { createPraia } from './praia';
 import { createReino } from './reino';
 import { smooth, type World } from './scenery';
+import { createToscana } from './toscana';
 import { createVila } from './vila';
 import { REFLECTED } from './water';
 

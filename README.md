@@ -42,6 +42,7 @@ Cada push na `main` testa e publica no GitHub Pages (`.github/workflows/deploy.y
   `praia.ts`, `beachProps.ts` e `water.ts`, `bosque.ts`, `forestProps.ts`, `forestLight.ts` e `stream.ts`,
   `reino.ts`, `foamProps.ts` e `balls.ts` (cenários), `stage.ts` (câmera, luz, efeitos).
   Mundo novo: uma função que devolve `World`, registrada em `WORLDS` (`stage.ts`), e `data` em `src/data/tracks.ts`.
+  Céu e sol próprios (como o pôr do sol da Toscana) vão em `World.sky`; sem isso vale o céu azul de sempre.
 - `src/ui/`: telas e HUD em HTML. `src/data/`: pilotos e pistas.
 - `docs/`: especificações originais. `tools/import_material.py` converte o material de referência em dados e miniaturas.
 
