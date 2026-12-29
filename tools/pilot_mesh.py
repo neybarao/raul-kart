@@ -81,7 +81,7 @@ def like_raul(sheet, front, back, side, chin, hem, cuff, hand, torso, ear, nose,
     torso: meia largura da barra, frente e costas no perfil. face: escala da largura e avanço do perfil.
     """
     p, dy = PILOTS['raul'], chin - 262
-    ys = lambda y: float(np.interp(y, [262, 412, 489, 700], [chin, hem, cuff, cuff + 211]))
+    ys = lambda y: float(np.interp(y, [262, 412, 489, 700], [chin, hem, cuff, cuff + 211]) + min(0, y - 262))     # o pescoço entra na cabeça
     ax, ay = (hand[0] - 6 - front - 32) / (406 - 289), (hand[1] - 277 - dy) / (441 - 277)
     arm = lambda rows: [(front + 32 + (x - 289) * ax, 277 + dy + (y - 277) * ay, a, b) for x, y, a, b in rows]
     zs = lambda z: float(np.interp(z, [872, 991], torso[1:]) + min(0, z - 872) + max(0, z - 991))
@@ -100,7 +100,7 @@ def like_raul(sheet, front, back, side, chin, hem, cuff, hand, torso, ear, nose,
 
 
 PILOTS['luna'] = like_raul(
-    'piloto-02-luna.png', 225, 1306, 952, chin=261, hem=397, cuff=468, hand=(372, 436), sock=522, torso=(62, 861, 971),
+    'piloto-02-luna.png', 225, 1306, 952, chin=261, hem=397, cuff=468, hand=(372, 436), sock=522, torso=(62, 861, 971), collar=0.46,
     ear=(85, 211, 940, 20, 26, 20), nose=(0, 203, 841, 13, 9, 13),
     # os coques escondem o contorno da cabeça: y, esquerda, direita (a partir do eixo), frente e trás no perfil
     hull=[(66, -14, 14, 915, 965), (72, -42, 42, 888, 988), (82, -62, 62, 872, 1004), (97, -76, 76, 859, 1016), (120, -83, 83, 850, 1026),
@@ -187,6 +187,9 @@ def skin_mask(img, mask, like=None):
 
 
 LUMA = [0.3, 0.6, 0.1]
+FINE = 3              # a arte fina tem esta vezes o tamanho da folha; as imagens grandes têm cerca de 2,4
+DENSITY = 2.4         # pixels da textura por pixel da folha
+SKIN, HAIR, CLOTH, GLOSS = 0, 1, 2, 3     # de que é feito cada ponto: muda o brilho e o relevo no jogo
 EYES_AT = 58           # altura, no recorte do rosto, em que começa a máscara dos olhos
 FACE = (186, 182)     # rosto recortado de cada expressão: largura e altura em px da folha, até o queixo
 EXPRESSIONS = {'laugh': (330, 632), 'wow': (622, 916), 'brave': (917, 1206), 'sad': (1210, 1515)}
@@ -273,14 +276,14 @@ def no_iris(img, q, m, k=1):
 
 def closed(img, raw, m, skin):
     """Apaga olho e cílios da imagem fina."""
-    m = nd.zoom(m, 2, order=0)
+    m = nd.zoom(m, FINE, order=0)
     y, x = np.where(m)
     zone = np.zeros_like(m)
-    zone[y.min() - 24:y.max() + 16, x.min() - 24:x.max() + 24] = True
+    zone[y.min() - 12 * FINE:y.max() + 8 * FINE, x.min() - 12 * FINE:x.max() + 12 * FINE] = True
     dark = np.zeros_like(m)
     dark[zone] = raw[zone].astype(float) @ LUMA < skin * 0.75
-    lab, _ = nd.label(dark | nd.binary_dilation(m, iterations=4))
-    hole = nd.binary_dilation(lab == lab[y[len(y) // 2], x[len(x) // 2]], iterations=6)
+    lab, _ = nd.label(dark | nd.binary_dilation(m, iterations=2 * FINE))
+    hole = nd.binary_dilation(lab == lab[y[len(y) // 2], x[len(x) // 2]], iterations=3 * FINE)
     return fill(img, hole, ~hole)
 
 
@@ -306,12 +309,17 @@ def signed(m):
     return nd.distance_transform_edt(~m) - nd.distance_transform_edt(m)
 
 
+def crisp(im):
+    """Mais definição: realça os fios e a trama, e um pouco o volume das mechas."""
+    return im.filter(ImageFilter.UnsharpMask(9, 14, 0)).filter(ImageFilter.UnsharpMask(1.3, 58, 2))
+
+
 def bleed(img, mask, erode):
     """Estica as cores da figura para fora do contorno, sem o halo claro da borda."""
     core = nd.binary_erosion(mask, iterations=erode)
     i = nd.distance_transform_edt(~core, return_distances=False, return_indices=True)
     out = img[i[0], i[1]].astype(float)
-    soft = np.stack([nd.gaussian_filter(out[..., k], 1.5) for k in range(3)], 2)
+    soft = np.stack([nd.gaussian_filter(out[..., k], 0.75 * FINE) for k in range(3)], 2)
     return np.where(core[..., None], img, soft).round().astype('uint8')
 
 
@@ -355,7 +363,7 @@ class Pilot:
         self.name = name
         p = self.p = PILOTS[name]
         self.sheet = self.raw = np.asarray(Image.open(Path(folder) / p['sheet']).convert('RGB'))
-        self.fine = np.asarray(Image.fromarray(self.sheet).resize((self.sheet.shape[1] * 2, self.sheet.shape[0] * 2), Image.LANCZOS)).copy()
+        self.fine = np.asarray(Image.fromarray(self.sheet).resize((self.sheet.shape[1] * FINE, self.sheet.shape[0] * FINE), Image.LANCZOS)).copy()
         for k, word in (('front', 'frente'), ('side', 'perfil'), ('back', 'costas')):
             big = Path(folder) / f'{name}-{word}.png'
             if big.exists():
@@ -365,10 +373,18 @@ class Pilot:
             y0, y1 = p['rows'] if k != 'side' else p['head_rows']
             if k == 'front' and ('erase' in p or 'patch' in p):
                 self.sheet = self.retouch(self.sheet)
-                twice = lambda im: np.asarray(Image.fromarray(im).resize((im.shape[1] * 2, im.shape[0] * 2), Image.BICUBIC))
+                grow = lambda im: np.asarray(Image.fromarray(im).resize((im.shape[1] * FINE, im.shape[0] * FINE), Image.BICUBIC))
                 new = nd.gaussian_filter(np.any(self.sheet != self.raw, axis=2).astype('f4'), 0.6)
-                new = np.clip(twice(new) * 2, 0, 1)[..., None]
-                self.fine = (self.fine * (1 - new) + twice(self.sheet) * new).round().astype('uint8')
+                new = np.clip(grow(new) * 2, 0, 1)[..., None]
+                self.fine = (self.fine * (1 - new) + grow(self.sheet) * new).round().astype('uint8')
+                for view, (x0, x1, t0, t1), dy in p.get('patch', []):
+                    cut = lambda d: (slice((t0 + d) * FINE, (t1 + d) * FINE), slice(x0 * FINE, x1 * FINE))
+                    hole = np.zeros(self.fine.shape[:2], bool)
+                    hole[cut(0)] = True
+                    cloth = self.fine[cut(dy)].astype(float)
+                    grain = cloth - np.stack([nd.gaussian_filter(cloth[..., i], 9) for i in range(3)], 2)
+                    self.fine = fill(self.fine, hole, nd.binary_dilation(hole, iterations=40) & ~nd.binary_dilation(hole, iterations=3) & (self.fine[..., 2] > self.fine[..., 0] + 25.0))
+                    self.fine[cut(0)] = np.clip(self.fine[cut(0)] + np.clip(grain, -9, 9), 0, 255).round().astype('uint8')
             self.view[k] = self.sheet[y0:y1, a:b]
             self.mask[k] = self.fur_mask(k) if 'fur' in p else figure_mask(self.view[k])
             if 'chin' in p:
@@ -411,15 +427,15 @@ class Pilot:
         small = take(np.stack([nd.gaussian_filter(big[..., i].astype(float), 1.0) for i in range(3)], 2), x, y)
         v, u = optical_flow_tvl1(flat(ref), flat(small), attachment=12, num_warp=8, num_iter=12)
         v, u = nd.gaussian_filter(v, 2.5), nd.gaussian_filter(u, 2.5)
-        fy, fx = (np.mgrid[0:ref.shape[0] * 2, 0:ref.shape[1] * 2] + 0.5) / 2 - 0.5
+        fy, fx = (np.mgrid[0:ref.shape[0] * FINE, 0:ref.shape[1] * FINE] + 0.5) / FINE - 0.5
         up = lambda f: nd.map_coordinates(f, [fy, fx], order=1, mode='nearest')
         out = take(big, *at(*best, fx + up(u), fy + up(v)), order=3)
         # mesmo tom da folha: corrige só as diferenças largas de cor
-        low = np.stack([nd.zoom(nd.gaussian_filter(out[..., i], 1)[::2, ::2], 1) for i in range(3)], 2)
+        low = np.stack([nd.gaussian_filter(out[..., i], 1.5)[1::FINE, 1::FINE] for i in range(3)], 2)
         gap = np.stack([up(nd.gaussian_filter(ref[..., i] - low[..., i], 14)) for i in range(3)], 2)
         out = np.clip(out + np.clip(gap, -24, 24), 0, 255)
         print(view, 'imagem grande: escala', round(best[0], 2), 'diferença', round(np.abs(low - ref).mean(), 1), 'ajuste', round(float(np.hypot(u, v).max()), 1), 'px')
-        self.fine[y0 * 2:y1 * 2, a * 2:b * 2] = out.round().astype('uint8')
+        self.fine[y0 * FINE:y1 * FINE, a * FINE:b * FINE] = out.round().astype('uint8')
 
     def retouch(self, sheet):
         """Tira da arte o que vira peça 3D de verdade, preenchendo com a cor vizinha."""
@@ -449,7 +465,15 @@ class Pilot:
         return out
 
     def skin(self, img, mask):
-        return skin_mask(img, mask, self.like)
+        m = skin_mask(img, mask, self.like)
+        if self.like is None:
+            return m
+        # a testa pode ficar separada do resto pela sobrancelha ou pela mecha: junta todo pedaço grande
+        lab, n = nd.label(nd.binary_opening(self.like(img) & mask, iterations=2))
+        size = nd.sum(np.ones_like(lab), lab, range(n + 1))
+        size[0] = 0
+        big = nd.binary_dilation(size[lab] > 220, iterations=1) & mask
+        return nd.binary_fill_holes(m | nd.binary_closing(np.pad(m | big, 9), iterations=3)[9:-9, 9:-9] & mask)
 
     def classifier(self):
         """Pele ou cabelo? A cor mais parecida entre amostras das duas, tiradas da própria folha."""
@@ -504,12 +528,41 @@ class Pilot:
             return m & ~nd.binary_dilation(gap, iterations=3)
         return m & ~nd.binary_dilation(gap, iterations=1)
 
+    def locks(self, tiles):
+        """Frente e perfil só com cabelo: onde a arte tem pele, continua a mecha vizinha. Evita pele pintada na franja."""
+        p = self.p
+        if 'curls' in p or 'fur' in p:
+            return {}
+        out = {}
+        for k in ('front', 'side'):
+            img = self.view[k]
+            h = min(img.shape[0], p['chin'] + 14 - self.y0)
+            m = self.mask[k][:h] & ~nd.binary_opening(self.like(img)[:h], iterations=1)
+            m = nd.binary_opening(m, iterations=1)
+            lab, n = nd.label(m)                       # sobrancelha, olho e boca não encostam no cabelo
+            m = lab == 1 + np.argmax(nd.sum(m, lab, range(1, n + 1)))
+            if k == 'front':
+                yy, xx = np.mgrid[self.y0:self.y0 + h, 0:img.shape[1]]
+                m &= ~((np.abs(xx + p['crop']['front'][0] - p['front']) < 56) & (yy > p['nose'][1] - 70))
+            m = nd.zoom(nd.binary_erosion(m, iterations=1), FINE, order=0)
+            t = tiles[k][:h * FINE]
+            i = nd.distance_transform_edt(~m, return_distances=False, return_indices=True)
+            # espelha para dentro da mecha em vez de esticar a última fileira
+            yy, xx = np.mgrid[0:m.shape[0], 0:m.shape[1]]
+            ry, rx = np.clip(2 * i[0] - yy, 0, m.shape[0] - 1), np.clip(2 * i[1] - xx, 0, m.shape[1] - 1)
+            good = m[ry, rx]
+            f = t[np.where(good, ry, i[0]), np.where(good, rx, i[1])].astype(float)
+            soft = np.stack([nd.gaussian_filter(f[..., c], 2.5) for c in range(3)], 2)
+            a = nd.gaussian_filter(m.astype(float), 1)[..., None]
+            out[k + '_hair'] = (t * a + (soft * (~good)[..., None] + f * good[..., None]) * (1 - a)).round().astype('uint8')
+        return out
+
     def hair_uv(self, v):
         """Perto do contorno, lê a arte um pouco mais para dentro: o topo não estica a última fileira de cachos."""
         if 'curls' not in self.p:
             e = v * [0.97, 1, 0.97]
             e[:, 1] = np.minimum(e[:, 1], self.p['hair_bottom'] - 9)
-            return self.uvs(e)
+            return self.uvs(e, '_hair' if 'front_hair' in self.tile else '')
         front, _, back = self.uvs(self.shrink(v, 0))
         _, side, _ = self.uvs(self.shrink(v, 2))
         return front, side, back
@@ -525,29 +578,33 @@ class Pilot:
         return e
 
     def build_atlas(self):
-        p, z = self.p, 2.0 if 'curls' in self.p else 1.75   # textura menor: oito pilotos na memória do celular
-        big = lambda m: nd.zoom(m, 2, order=0)
-        crop = lambda k: self.fine[2 * p['rows'][0]:2 * (p['rows'][0] + self.view[k].shape[0]), 2 * p['crop'][k][0]:2 * p['crop'][k][1]]
-        tiles = {k: bleed(crop(k), big(self.solid(k)), 7) for k in self.view}
+        p, z = self.p, DENSITY
+        big = lambda m: nd.zoom(m, FINE, order=0)
+        crop = lambda k: self.fine[FINE * p['rows'][0]:FINE * (p['rows'][0] + self.view[k].shape[0]), FINE * p['crop'][k][0]:FINE * p['crop'][k][1]]
+        tiles = {k: bleed(crop(k), big(self.solid(k)), 10) for k in self.view}
         self.read_faces(tiles, z)
         # vistas em cima; embaixo uma fileira com o rosto de cada expressão; as máscaras dos olhos cabem sob o perfil
         fw, fh = round(FACE[0] * z), round(FACE[1] * z)
         row = -(-round(554 * z) // 4) * 4
-        W, H = round(960 * z), -(-(row + fh + 4) // 16) * 16
+        locks = self.locks(tiles)
+        low = row + fh + 4                             # última fileira: frente e perfil só com cabelo
+        W, H = round(960 * z), -(-(low + max([0, *(round(t.shape[0] * z / FINE) for t in locks.values())])) // 16) * 16
         atlas = Image.new('RGB', (W, H), (150, 90, 60))
         self.tile = {}
         pos = {'front': (0, 0), 'back': (round(336 * z), 0), 'side': (round(672 * z), 0)}
-        for k, t in tiles.items():
+        pos.update({'front_hair': (0, low), 'side_hair': (round(336 * z), low)})
+        for k, t in [*tiles.items(), *locks.items()]:
             im = Image.fromarray(t)
-            size = (round(im.width * z / 2), round(im.height * z / 2))
-            atlas.paste(im.resize(size, Image.LANCZOS).filter(ImageFilter.UnsharpMask(0.8, 40, 2)), pos[k])
+            size = (round(im.width * z / FINE), round(im.height * z / FINE))
+            atlas.paste(crisp(im.resize(size, Image.LANCZOS)), pos[k])
             self.tile[k] = (pos[k][0], pos[k][1], z, W, H)
         shift, masks = {'smile': [0, 0]}, {}
         for i, (k, t) in enumerate(self.faces.items()):
             x = i * (fw + 4)
-            atlas.paste(Image.fromarray(t).filter(ImageFilter.UnsharpMask(1.1 * z, 40, 2)), (x, row))
+            im = Image.fromarray(t)
+            atlas.paste(crisp(im) if k == 'bare' else im.filter(ImageFilter.UnsharpMask(1.1 * z, 60, 2)), (x, row))
             shift[k] = [(x - self.face_at[0] * z) / W, (row - self.face_at[1] * z) / H]
-        q = z / 2
+        q = z / 2                                      # máscaras com metade da resolução
         for i, (k, m) in enumerate(self.masks.items()):
             x, y = round(676 * z) + (i % 2) * round((FACE[0] / 2 + 4) * z), round((max(290, p['head_rows'][1] - self.y0 + 4) + (i // 2) * 54) * z)
             im = Image.fromarray(np.round(np.clip(0.5 - m / 16, 0, 1) * 255).astype('uint8'))
@@ -580,9 +637,9 @@ class Pilot:
         self.tint = iris_tint(self.raw, found)
         full = self.fine
         for q, m in found:
-            full = no_iris(full, q, m, 2)
-        a, b = 2 * p['crop']['front'][0], 2 * p['crop']['front'][1]
-        cut = slice(2 * self.y0, 2 * self.y0 + front.shape[0])
+            full = no_iris(full, q, m, FINE)
+        a, b = FINE * p['crop']['front'][0], FINE * p['crop']['front'][1]
+        cut = slice(FINE * self.y0, FINE * self.y0 + front.shape[0])
         keep = np.any(full[cut, a:b] != self.fine[cut, a:b], axis=2)
         tiles['front'] = np.where(keep[..., None], full[cut, a:b], front)
         yy, xx = np.mgrid[0:round(FACE[1] * z), 0:round(FACE[0] * z)] / z
@@ -605,7 +662,7 @@ class Pilot:
         bare = full.copy()
         for q, m in found:
             bare = closed(bare, self.fine, m, skin)
-        self.faces['bare'] = np.clip(lift(bare, fx * 2 + 0.5, fy * 2 + 0.5), 0, 255).round().astype('uint8')
+        self.faces['bare'] = np.clip(lift(bare, fx * FINE + (FINE - 1) / 2, fy * FINE + (FINE - 1) / 2), 0, 255).round().astype('uint8')
 
         k = 1.085                                      # as cabeças das expressões são um pouco maiores
         for key, (a, b) in EXPRESSIONS.items():
@@ -664,12 +721,22 @@ class Pilot:
         y = y - self.y0
         return np.stack([(x + (h + 0.5) * z) / W, (yy + (y + 0.5) * z) / H], 1)
 
-    def uvs(self, v):
+    def uvs(self, v, kind=''):
         p, c = self.p, self.p['crop']
-        front = self.uv('front', v[:, 0] + p['front'] - c['front'][0], v[:, 1])
+        front = self.uv('front' + kind, v[:, 0] + p['front'] - c['front'][0], v[:, 1])
         back = self.uv('back', p['back'] - v[:, 0] - c['back'][0], v[:, 1])
-        side = self.uv('side', p['side'] - v[:, 2] - c['side'][0], np.minimum(v[:, 1], p['head_rows'][1] - 3))
+        side = self.uv('side' + kind, p['side'] - v[:, 2] - c['side'][0], np.minimum(v[:, 1], p['head_rows'][1] - 3 if not kind else p['chin'] + 10))
         return front, side, back
+
+    def colour(self, uv):
+        a = np.asarray(self.atlas).astype(float)
+        return a[np.clip((uv[:, 1] * a.shape[0]).astype(int), 0, a.shape[0] - 1), np.clip((uv[:, 0] * a.shape[1]).astype(int), 0, a.shape[1] - 1)]
+
+    def fabric(self, h, y):
+        """Pano liso do peito da camiseta, repetido em espelho: cobre onde a folha só mostra a dobra da manga."""
+        fold = lambda t, a, b: a + np.abs((t - a) % (2 * (b - a)) - (b - a)) * -1 + (b - a)
+        x = fold(np.asarray(h, float), -34, 34)
+        return self.uv('front', x + self.p['front'] - self.p['crop']['front'][0], fold(np.asarray(y, float), self.ys(302), self.ys(392)))
 
     def luma(self, view, blur=(3.5, 14)):
         g = self.view[view].astype(float) @ [0.3, 0.6, 0.1]
@@ -790,6 +857,18 @@ class Pilot:
         carve = np.minimum(np.maximum(samp(df, X + p['front'] - p['crop']['front'][0]), p['side'] - ez + 4 - Z),
                            samp(ds, p['side'] - Z - p['crop']['side'][0]))
         hair = np.maximum(field, -(carve + 1.0))
+        if 'curls' not in p:
+            # franja e costeletas desenhadas sobre a pele viram uma camada de verdade, mais grossa longe da ponta
+            fh = samp(df, X + p['front'] - p['crop']['front'][0])
+            sh = samp(ds, p['side'] - Z - p['crop']['side'][0])
+            fringe = np.maximum(face - np.clip(fh * 0.8, 0, 6), np.maximum(1 - fh, p['side'] - ez + 22 - Z))
+            burn = np.maximum(face - np.clip(sh * 0.7, 0, 4), np.maximum(1 - sh, np.maximum(40 - np.abs(X), Y - ey)))
+            hair = np.minimum(hair, np.minimum(fringe, burn))
+            # sem lascas: tira o que é fino demais para ser mecha, menos o que encosta no rosto
+            solid = nd.binary_opening(hair < 0, nd.generate_binary_structure(3, 1), iterations=2) | (hair < 0) & (face < 7) & (Y < ey - 20)
+            lab, k = nd.label(solid)
+            solid = lab == 1 + np.argmax(nd.sum(solid, lab, range(1, k + 1)))
+            hair = np.where((hair < 0) & ~solid, 1.0, hair)
         hair = nd.gaussian_filter(hair, 0.7)
         both = np.minimum(hair, face)
         self.solid_at = lambda q: nd.map_coordinates(both, ((q - lo) / st).T, order=1, mode='nearest')
@@ -864,7 +943,7 @@ class Pilot:
         w = self.weights(n, 0.3)
         w[:, 1] *= np.where(v[:, 2] > 20, np.clip((np.abs(v[:, 0]) - 72) / 14, 0, 1), 1)
         w[:, 0] += 1e-4
-        q = self.part(v, t, w / w.sum(1)[:, None], self.uvs(v * [0.98, 1, 1]))
+        q = self.part(v, t, w / w.sum(1)[:, None], self.uvs(v * [0.98, 1, 1]), kind=HAIR)
         x, y = np.abs(q['v'][:, 0]), -q['v'][:, 1]
         q['laugh'] = np.clip((84 - x) / 8, 0, 1) * np.clip((y - 84) / 14, 0, 1) * np.clip((p['chin'] - y) / 6, 0, 1) * (q['v'][:, 2] > 20)
         return self.join([q, *self.puffs()])
@@ -880,7 +959,7 @@ class Pilot:
         u = np.cross(d, o)
         t = np.arange(m) / m * 2 * np.pi
         v, f = lathe([c + radius * (np.outer(np.cos(t), a) + np.outer(np.sin(t), b)) for c, a, b in zip(path, o, u)])
-        return self.part(v, f, np.tile([1.0, 0, 0], (len(v), 1)), [np.repeat(self.dark, len(v), 0)] * 3)
+        return self.part(v, f, np.tile([1.0, 0, 0], (len(v), 1)), [np.repeat(self.dark, len(v), 0)] * 3, kind=GLOSS)
 
     def clip(self):
         """Presilha dos dois lados: a folha a mostra ora em um, ora no outro."""
@@ -927,7 +1006,7 @@ class Pilot:
         v, f = lathe(rings)
         a = np.concatenate(art)
         uv = self.uv('back', a[:, 0] - self.p['crop']['back'][0], a[:, 1])
-        return [self.part(v, f, np.tile([0, 0, 1.0], (len(v), 1)), [uv] * 3)]
+        return [self.part(v, f, np.tile([0, 0, 1.0], (len(v), 1)), [uv] * 3, kind=CLOTH)]
 
     def puffs(self):
         """Coques, tranças e orelhas soltas: bolas com o trecho da arte de cada vista e relevo tirado da luz dela."""
@@ -960,7 +1039,8 @@ class Pilot:
             if q.get('relief'):
                 v = v + dd * (np.clip(push + 0.2, -1.6, 0.9) * q['relief'])[:, None]
             v = turn(v)
-            out.append(self.part(v + q['at'], ff, w, uv))
+            kind = q.get('kind', GLOSS if q.get('only') else HAIR)
+            out.append(self.part(v + q['at'], ff, w, uv, kind=kind))
         return out
 
     def glasses(self):
@@ -1087,7 +1167,7 @@ class Pilot:
             sh = np.concatenate(shade)
             uv = self.uv(view, np.concatenate(tx) - p['crop'][view][0], np.concatenate(ty))
             z = np.repeat(dark, len(v), 0)
-            parts.append(self.part(v, f, np.stack([1 - sh, 0 * sh, sh], 1), (uv, z, z), centre=q - n * R))
+            parts.append(self.part(v, f, np.stack([1 - sh, 0 * sh, sh], 1), (uv, z, z), centre=q - n * R, kind=HAIR))
         # anéis soltos que quebram o contorno, como os da folha
         loose = [d for d in domes if d[0][1] < 215 and abs(d[1][2]) < 0.6 and d[0][2] < 40]
         rng.shuffle(loose)
@@ -1096,7 +1176,7 @@ class Pilot:
         # miolo escuro por baixo
         cv, cf, _ = mesh(hair, lo, st, 1400)
         z = np.repeat(dark, len(cv), 0)
-        parts.append(self.part(cv, cf, np.repeat([[0, 0, 1.0]], len(cv), 0), (z, z, z)))
+        parts.append(self.part(cv, cf, np.repeat([[0, 0, 1.0]], len(cv), 0), (z, z, z), kind=HAIR))
         return self.join(parts)
 
     def ringlet(self, q, n, rng):
@@ -1120,7 +1200,7 @@ class Pilot:
         uv = np.concatenate([self.strand(np.full(m, x0 + 0.5 * e), 0.12 + 0.6 * (1 - np.cos(t)) / 2) for e in k])
         out = np.concatenate([(g - q) @ n for g in rings])
         v, f = lathe(rings)
-        return self.part(v, f, np.tile([1.0, 0, 0], (len(v), 1)), (uv, uv, uv), centre=None, shade=np.clip(0.4 + out / 55, 0.3, 0.9))
+        return self.part(v, f, np.tile([1.0, 0, 0], (len(v), 1)), (uv, uv, uv), centre=None, shade=np.clip(0.4 + out / 55, 0.3, 0.9), kind=HAIR)
 
     def relief(self, hair, field, face, df, ds, lo, st, faces):
         p = self.p
@@ -1161,7 +1241,12 @@ class Pilot:
             w[:, 0] = w[:, 0] * (1 - (1 - tuft) * high * behind) + 0.02 * tuft * high
             w[:, 1] = w[:, 1] * (1 - 0.8 * tuft * high * np.clip(gn[:, 2] * 2, 0, 1)) + 0.02 * (1 - tuft) * high
         w /= w.sum(1)[:, None]
-        hair_part = self.part(hv, hf, w, self.hair_uv(hv))
+        uv = self.hair_uv(hv)
+        kind = np.full(len(hv), HAIR)
+        if 'brim' in p:                                # o boné sai junto com o cabelo: separa pela cor
+            c = sum(w[:, [i]] * self.colour(uv[i]) for i in range(3))
+            kind[c[:, 2] > c[:, 0] + 12] = CLOTH
+        hair_part = self.part(hv, hf, w, uv, kind=kind)
 
         return hair_part, nh
 
@@ -1171,7 +1256,7 @@ class Pilot:
         w = np.stack([np.clip(n[:, 2] + bias, 0, None), np.abs(n[:, 0]) * 0.92, np.clip(-n[:, 2], 0, None)], 1) ** sharp
         return w / np.maximum(w.sum(1), 1e-9)[:, None]
 
-    def part(self, v, f, w, uv=None, centre=None, shade=None):
+    def part(self, v, f, w, uv=None, centre=None, shade=None, kind=SKIN):
         used = np.unique(f)
         re = np.zeros(len(v), int)
         re[used] = np.arange(len(used))
@@ -1184,7 +1269,8 @@ class Pilot:
         uv = self.uvs(v) if uv is None else [u[used] for u in uv]
         # y da folha cresce para baixo: vira o eixo e o sentido das faces
         flip = np.array([1, -1, 1])
-        return {'v': v * flip, 'n': n * flip, 'f': f[:, ::-1], 'w': w, 'uv': uv, 'shade': np.ones(len(v)) if shade is None else shade[used]}
+        return {'v': v * flip, 'n': n * flip, 'f': f[:, ::-1], 'w': w, 'uv': uv, 'shade': np.ones(len(v)) if shade is None else shade[used],
+                'kind': np.full(len(v), kind) if np.isscalar(kind) else kind[used]}
 
     @staticmethod
     def join(parts):
@@ -1194,7 +1280,7 @@ class Pilot:
         for q in parts:
             f.append(q['f'] + o)
             o += len(q['v'])
-        out = {k: np.concatenate([q[k] for q in parts]) for k in ('v', 'n', 'w', 'laugh', 'shade')}
+        out = {k: np.concatenate([q[k] for q in parts]) for k in ('v', 'n', 'w', 'laugh', 'shade', 'kind')}
         out['f'] = np.concatenate(f)
         out['uv'] = [np.concatenate([q['uv'][i] for q in parts]) for i in range(3)]
         return out
@@ -1249,7 +1335,13 @@ class Pilot:
         # na altura da axila a arte já é a dobra da manga: o lado da camiseta lê só o pano liso
         lim = np.interp(q[:, 1], [self.ys(y) for y in (270, 288, 300, 330, 365)], [70, 44, 36, 40, 75])
         q[:, 0] = np.clip(q[:, 0], -lim, lim)
-        return self.part(v, f, np.concatenate(uvw), self.uvs(q))
+        front, _, back = self.uvs(q)
+        w = np.concatenate(uvw)
+        t = np.clip((np.abs(v[:, 0]) / np.repeat(a, m) - p.get('collar', 0.52)) / 0.2, 0, 1) * np.clip((v[:, 1] - self.ys(269)) / 6, 0, 1) * np.clip((self.ys(398) - v[:, 1]) / 8, 0, 1)
+        t = t[:, None] * t[:, None] * (3 - 2 * t[:, None])
+        w = w * (1 - t) + np.array([0, 1.0, 0]) * t
+        kind = np.where(v[:, 1] > self.ys(268), CLOTH, SKIN)
+        return self.part(v, f, w, (front, self.fabric(v[:, 2] * 1.1, v[:, 1]), back), kind=kind)
 
 
     # ---------- braços e pernas ----------
@@ -1286,8 +1378,15 @@ class Pilot:
             f = np.clip(s * 1.6 + 0.62, 0, 1) if not sleeve else np.ones(m)
             w.append(np.stack([f, 0 * s, 1 - f], 1))
         v, f = lathe(rings)
-        q = self.part(v, f, np.concatenate(w), self.uvs(np.concatenate(art)))
-        return q
+        uv, w = self.uvs(np.concatenate(art)), np.concatenate(w)
+        ring = np.repeat(np.arange(len(rows)), m)
+        kind = np.where(np.concatenate(art)[:, 1] < self.p['leg'][7][1] + 2, CLOTH, SKIN) if dense else CLOTH
+        if not dense:                                  # a manga é do mesmo pano do peito; só a barra vem da arte da manga
+            flat = self.fabric(np.tile(t, len(rows)) * 21, self.ys(306) + along[ring])
+            k = np.clip((along[ring] - along[-1] + 13) / 4, 0, 1)[:, None] if not hem else 0 * w[:, :1]
+            uv = (uv[0], flat, uv[2])
+            w = w * k + np.array([0, 1.0, 0]) * (1 - k)
+        return self.part(v, f, w, uv, kind=kind)
 
     def arm(self):
         """Braço esticado em +Z (y para baixo, em px), com a mão fechada no aro do volante em z = 1."""
@@ -1426,9 +1525,8 @@ def write(path, parts, meta):
         n = len(pos)
         assert n < 65536
         head['parts'][name] = {'n': n, 'i': int(q['f'].size), 'at': len(blob), 'min': lo.round(5).tolist(), 'size': (hi - lo).round(5).tolist()}
-        pad4 = lambda a: np.concatenate([a, np.zeros((n, 1), a.dtype)], 1)
         nor = np.concatenate([nor, np.round(np.clip(q['shade'], 0, 1) * 127).astype('i1')[:, None]], 1)
-        chunk = pad4(pos).tobytes() + uv.tobytes() + nor.tobytes() + w.tobytes() + q['f'].astype('<u2').tobytes()
+        chunk = np.concatenate([pos, q['kind'][:, None].astype('<u2')], 1).tobytes() + uv.tobytes() + nor.tobytes() + w.tobytes() + q['f'].astype('<u2').tobytes()
         blob += chunk + b'\0' * (-len(chunk) % 4)
     j = json.dumps(head, separators=(',', ':')).encode()
     j += b' ' * (-len(j) % 4)
@@ -1448,8 +1546,11 @@ def main():
     head['v'] -= neck
     parts = {'head': head, 'body': body, 'arm': pilot.join([pilot.arm()])}
     write(out / f'{name}.bin', parts, {'neck': neck, 'shoulder': pilot.shoulder(), 'face': pilot.meta})
-    pilot.atlas.save(out / f'{name}.webp', quality=90, method=6)
-    print('textura', (out / f'{name}.webp').stat().st_size // 1024, 'KB')
+    # a inteira só é usada no piloto escolhido; os rivais ficam com a menor
+    w, h = pilot.atlas.size
+    pilot.atlas.save(out / f'{name}-hd.webp', quality=86, method=6)
+    pilot.atlas.resize((round(w * 0.6), round(h * 0.6)), Image.LANCZOS).save(out / f'{name}.webp', quality=86, method=6)
+    print('texturas', *((out / f'{name}{k}.webp').stat().st_size // 1024 for k in ('-hd', '')), 'KB')
 
 
 if __name__ == '__main__':

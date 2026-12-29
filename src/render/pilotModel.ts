@@ -20,25 +20,59 @@ export interface PilotAsset {
   neck: THREE.Vector3;
   shoulder: THREE.Vector3;
   parts: Record<string, THREE.BufferGeometry>;
-  texture: THREE.Texture;
+  /** Compartilhada pelos materiais do piloto: a textura menor ou, no piloto em destaque, a inteira. */
+  art: { value: THREE.Texture };
   face: FaceInfo;
 }
 
 const assets = new Map<string, PilotAsset>();
 export const pilotAsset = (name: string): PilotAsset | undefined => assets.get(name);
 
+const urlOf = (file: string) => `./pilots/${file}?v=${__BUILD_ID__}`;
+let star: { name: string; small: THREE.Texture; full?: THREE.Texture } | null = null;
+
+/**
+ * Põe a textura inteira no piloto visto de perto (vitrine ou jogador) e devolve a menor ao anterior.
+ * Só uma inteira por vez na memória do celular. Enquanto ela não chega, a menor continua na tela.
+ */
+export function starPilot(name: string): void {
+  const a = assets.get(name);
+  if (!a || star?.name === name) return;
+  if (star) {
+    assets.get(star.name)!.art.value = star.small;
+    star.full?.dispose();
+  }
+  const mine: NonNullable<typeof star> = (star = { name, small: a.art.value });
+  new THREE.TextureLoader().load(
+    urlOf(`${name}-hd.webp`),
+    (t) => {
+      if (star === mine) a.art.value = mine.full = prepare(t);
+    },
+    undefined,
+    () => {
+      if (star === mine) star = null; // sem rede: fica a menor, e tenta de novo na próxima vez
+    },
+  );
+}
+
+function prepare(t: THREE.Texture): THREE.Texture {
+  t.flipY = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 /** Baixa malha e textura dos pilotos antes da primeira tela. */
 export async function loadPilots(names: string[]): Promise<void> {
   const loader = new THREE.TextureLoader();
   await Promise.all(
     names.map(async (n) => {
-      const url = (ext: string) => `./pilots/${n}.${ext}?v=${__BUILD_ID__}`;
       const [bin, texture] = await Promise.all([
-        fetch(url('bin')).then((r) => {
+        fetch(urlOf(`${n}.bin`)).then((r) => {
           if (!r.ok) throw new Error(`${r.status} ${r.url}`);
           return r.arrayBuffer();
         }),
-        loader.loadAsync(url('webp')),
+        loader.loadAsync(urlOf(`${n}.webp`)),
       ]);
       assets.set(n, parsePilot(bin, texture));
     }),
@@ -59,9 +93,12 @@ export function parsePilot(buffer: ArrayBuffer, texture: THREE.Texture): PilotAs
     const raw = take(p.n * 8, (o) => new Uint16Array(buffer, o, p.n * 4));
     const pos = new Float32Array(p.n * 3);
     for (let i = 0; i < p.n; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = p.min[k] + (raw[i * 4 + k] / 65535) * p.size[k];
+    const kind = new Uint8Array(p.n);
+    for (let i = 0; i < p.n; i++) kind[i] = raw[i * 4 + 3];
     const uv = new THREE.InterleavedBuffer(take(p.n * 12, (o) => new Uint16Array(buffer, o, p.n * 6)), 6);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
     g.setAttribute('aFrontSide', new THREE.InterleavedBufferAttribute(uv, 4, 0, true));
     g.setAttribute('aBack', new THREE.InterleavedBufferAttribute(uv, 2, 4, true));
     const normal = new THREE.InterleavedBuffer(take(p.n * 4, (o) => new Int8Array(buffer, o, p.n * 4)), 4);
@@ -71,20 +108,26 @@ export function parsePilot(buffer: ArrayBuffer, texture: THREE.Texture): PilotAs
     g.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer, at, p.i), 1));
     parts[name] = g;
   }
-  texture.flipY = false;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-  return { neck: new THREE.Vector3(...head.neck), shoulder: new THREE.Vector3(...head.shoulder), parts, texture, face: head.face };
+  return { neck: new THREE.Vector3(...head.neck), shoulder: new THREE.Vector3(...head.shoulder), parts, art: { value: prepare(texture) }, face: head.face };
 }
 
 const vertexArt = /* glsl */ `
-attribute vec4 aFrontSide; attribute vec2 aBack; attribute vec4 aView; attribute float aShade;
-varying vec4 vFrontSide; varying vec2 vBack; varying vec4 vArt; varying float vShade; varying vec3 vEye;`;
+attribute vec4 aFrontSide; attribute vec2 aBack; attribute vec4 aView; attribute float aShade; attribute float aKind;
+varying vec4 vFrontSide; varying vec2 vBack; varying vec4 vArt; varying float vShade; varying vec3 vEye; varying vec4 vKind;`;
 
 const fragmentArt = /* glsl */ `
 uniform sampler2D uArt; uniform vec2 uPx; uniform vec4 uShift; uniform vec3 uMask; uniform vec4 uIris[2]; uniform vec4 uLid[2]; uniform vec3 uTint[3];
 uniform vec2 uGaze; uniform float uBlink;
-varying vec4 vFrontSide; varying vec2 vBack; varying vec4 vArt; varying float vShade; varying vec3 vEye;
+varying vec4 vFrontSide; varying vec2 vBack; varying vec4 vArt; varying float vShade; varying vec3 vEye; varying vec4 vKind;
+
+// Relevo tirado da luz da própria arte: fio de cabelo claro é fio alto, costura escura é funda.
+vec3 artRelief(vec3 n, vec3 pos, float h, float amount) {
+  vec3 dx = dFdx(pos), dy = dFdy(pos);
+  vec3 r1 = cross(dy, n), r2 = cross(n, dx);
+  float det = dot(dx, r1);
+  vec2 dh = clamp(vec2(dFdx(h), dFdy(h)), -0.12, 0.12) * amount;
+  return normalize(abs(det) * n - sign(det) * (dh.x * r1 + dh.y * r2));
+}
 
 // Olho de verdade por cima da arte: o branco e os cílios são da folha; íris, pupila e brilho são calculados aqui,
 // com a pupila mais funda que a superfície e o brilho preso à luz, então os dois se mexem com o ângulo de visão.
@@ -142,7 +185,7 @@ export interface PilotMaterial extends THREE.MeshStandardMaterial {
 export function pilotMaterial(a: PilotAsset): PilotMaterial {
   const f = a.face;
   const u = {
-    uArt: { value: a.texture },
+    uArt: a.art,
     uPx: { value: new THREE.Vector2(...f.px) },
     uShift: { value: new THREE.Vector4(0, 0, ...f.shift.bare) },
     uMask: { value: new THREE.Vector3() },
@@ -174,7 +217,7 @@ export function pilotMaterial(a: PilotAsset): PilotMaterial {
     Object.assign(s.uniforms, u);
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>\n${vertexArt}`)
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFrontSide = aFrontSide; vBack = aBack; vArt = aView; vShade = aShade;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFrontSide = aFrontSide; vBack = aBack; vArt = aView; vShade = aShade; vKind = vec4(equal(vec4(aKind), vec4(0.0, 1.0, 2.0, 3.0)));')
       .replace('#include <project_vertex>', '#include <project_vertex>\nvEye = -mvPosition.xyz * mat3(modelViewMatrix);');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>\n${fragmentArt}`)
@@ -182,6 +225,7 @@ export function pilotMaterial(a: PilotAsset): PilotMaterial {
         '#include <map_fragment>',
         `vec3 front = vArt.w > 0.004 ? mix(texture2D(uArt, vFrontSide.xy).rgb, faceArt(vFrontSide.xy), vArt.w) : texture2D(uArt, vFrontSide.xy).rgb;
         vec3 art = (front * vArt.x + texture2D(uArt, vFrontSide.zw).rgb * vArt.y + texture2D(uArt, vBack).rgb * vArt.z) / max(0.001, vArt.x + vArt.y + vArt.z);
+        float relief = dot(art, vec3(0.3, 0.6, 0.1));
         // sombra quente: escurece mais o azul que o vermelho, como na pele
         art *= mix(vec3(1.0), vec3(0.80, 0.60, 0.55), 1.0 - vShade) * mix(0.62, 1.0, vShade);
         #ifdef TONE_MAPPING
@@ -194,9 +238,34 @@ export function pilotMaterial(a: PilotAsset): PilotMaterial {
         #endif
         diffuseColor.rgb = art;`,
       )
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        // o rosto fica liso: olhos e sobrancelhas são pintura, não relevo
+        float carve = (vKind.y * 0.013 + vKind.z * 0.012) * (1.0 - vArt.w);
+        vec3 smoothN = normal;
+        normal = artRelief(normal, -vViewPosition, sqrt(relief), carve);`,
+      )
       .replace('#include <opaque_fragment>', `// só a intensidade da luz, sem mudar o tom da arte
         const vec3 grey = vec3(0.2126, 0.7152, 0.0722);
-        outgoingLight = art * mix(1.0, clamp(dot(outgoingLight, grey) / max(0.004, dot(art, grey)), 0.0, 1.8), 0.3);
+        float light = clamp(dot(outgoingLight, grey) / max(0.004, dot(art, grey)), 0.0, 1.8);
+        outgoingLight = art * mix(1.0, light, vArt.w > 0.5 ? 0.3 : 0.3 + 0.12 * vKind.y + 0.12 * vKind.z);
+        vec3 V = normalize(vViewPosition);
+        #if NUM_DIR_LIGHTS > 0
+        // brilho de cada material com o sol: faixa que corre pelos fios, pele macia e penugem do tecido
+        vec3 L = directionalLights[0].direction, H = normalize(L + V);
+        float lit = smoothstep(0.35, 1.1, light) * vShade;
+        vec3 down = normalize((viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz + vec3(1e-3));
+        vec3 T = normalize(down - smoothN * dot(down, smoothN) + smoothN * (sqrt(relief) - 0.45) * 0.9);
+        float th = dot(T, H), band = pow(max(0.0, 1.0 - th * th), 40.0) * smoothstep(-0.1, 0.5, dot(smoothN, L));
+        outgoingLight += vKind.y * lit * band * (art * 1.5 + 0.03) * (1.0 - 0.8 * dot(art, grey));
+        float ndl = dot(smoothN, L);
+        outgoingLight += vKind.x * art * vec3(0.18, 0.04, 0.02) * smoothstep(-0.35, 0.05, ndl) * smoothstep(0.5, 0.05, ndl);
+        float gloss = max(0.0, dot(smoothN, H));
+        outgoingLight += lit * (vKind.x * 0.055 * pow(gloss, 18.0) + vKind.w * 0.55 * pow(gloss, 90.0)) * (1.0 - vArt.w * 0.5);
+        #endif
+        float graze = 1.0 - saturate(dot(smoothN, V));
+        outgoingLight += vKind.z * art * graze * graze * 0.35 * vShade;
         // luz de contorno, mais forte por cima: destaca o piloto da pista
         float rim = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
         float above = 0.35 + 0.65 * smoothstep(-0.3, 0.7, (vec4(normal, 0.0) * viewMatrix).y);
