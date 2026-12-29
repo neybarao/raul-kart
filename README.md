@@ -57,6 +57,8 @@ Se a pasta tiver `<nome>-frente.png`, `<nome>-perfil.png` e `<nome>-costas.png`,
 encaixadas sobre a folha; as medidas continuam as da folha. As outras quatro expressões saem da parte de baixo da folha.
 A íris é retirada da arte e desenhada no shader (`pilotModel.ts`), para o olho se mexer, piscar e brilhar.
 `mood.ts` decide a expressão: riso no turbo e na chegada, susto no esbarrão, concentração na curva, tristeza curta ao ser passado.
+Cada ponto da malha sabe se é pele, cabelo, tecido ou plástico: o shader dá relevo e brilho próprios a cada um.
+Há duas texturas por piloto: `<nome>-hd.webp`, só para quem está em destaque (vitrine ou jogador), e `<nome>.webp`, para os rivais.
 O resultado fica em `public/pilots`. Para refazer um deles:
 
 ```
