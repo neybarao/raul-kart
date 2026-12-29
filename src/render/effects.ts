@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import type { Pickup } from '../game/race';
 import { Builder, extrude, mat, starShape } from './toy';
+import { SHARP_BLEND, SHARP_GLOW } from './post';
 import { box } from './props';
 
 const MAX = 420;
@@ -27,6 +28,7 @@ export class Particles {
     const m = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      ...SHARP_BLEND,
       uniforms: { scale: this.scale },
       vertexShader: `attribute vec4 tint; attribute float size; varying vec4 vTint; uniform float scale;
         void main() { vTint = tint; vec4 mv = modelViewMatrix * vec4(position, 1.0);
@@ -83,7 +85,7 @@ const flameGeo = new THREE.ConeGeometry(0.2, 1, 14, 6, true).translate(0, -0.5, 
 export const flameTime = { value: 0 };
 const flameMat = (inner: string, outer: string) =>
   new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    transparent: true, depthWrite: false, ...SHARP_GLOW, side: THREE.DoubleSide,
     uniforms: { time: flameTime, a: { value: new THREE.Color(inner) }, b: { value: new THREE.Color(outer) } },
     vertexShader: `varying float vT; varying vec3 vN; varying vec3 vV; uniform float time;
       void main() { vT = -position.z; vec3 p = position;
@@ -92,7 +94,7 @@ const flameMat = (inner: string, outer: string) =>
     fragmentShader: `varying float vT; varying vec3 vN; varying vec3 vV; uniform vec3 a; uniform vec3 b;
       void main() { float f = abs(dot(normalize(vN), normalize(vV)));
         float k = pow(1.0 - vT, 1.4) * smoothstep(0.0, 0.7, f);
-        gl_FragColor = vec4(mix(b, a, k * k) * k * 0.85, 1.0);
+        gl_FragColor = vec4(mix(b, a, k * k) * 0.85, k);
         #include <colorspace_fragment>
       }`,
   });
@@ -120,15 +122,15 @@ export function createBubble(): THREE.Mesh {
   const m = new THREE.Mesh(
     bubbleGeo,
     new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false,
+      transparent: true, depthWrite: false, ...SHARP_BLEND,
       uniforms: { time: flameTime },
       vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
         void main() { vP = position; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP; uniform float time;
         void main() { vec3 n = normalize(vN); float f = 1.0 - abs(dot(n, normalize(vV)));
           vec3 c = 0.6 + 0.4 * cos(6.283 * (vec3(0.55, 0.8, 0.95) + f * 0.9 + vP.y * 0.12 + time * 0.12));
-          float spot = smoothstep(0.93, 0.98, dot(n, normalize(vec3(-0.45, 0.6, 0.65))));
-          gl_FragColor = vec4(mix(c, vec3(1.0), spot), 0.08 + pow(f, 2.2) * 0.75 + spot * 0.8);
+          float spot = smoothstep(0.982, 0.995, dot(n, normalize(vec3(-0.5, 0.66, 0.56))));
+          gl_FragColor = vec4(mix(c, vec3(1.0), spot), 0.08 + pow(f, 2.2) * 0.75 + spot * 0.7);
           #include <colorspace_fragment>
         }`,
     }),

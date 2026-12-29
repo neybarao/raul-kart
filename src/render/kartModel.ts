@@ -435,7 +435,7 @@ export function createKart(d: Driver): KartModel {
   root.add(body);
   body.add(b.mesh());
 
-  const hoodMat = new THREE.MeshStandardMaterial({ map: hoodTexture(d), roughness: SHINE });
+  const hoodMat = new THREE.MeshStandardMaterial({ map: hoodTexture(d), roughness: SHINE * 0.7, envMapIntensity: 1.3 });
   hoodMat.onBeforeCompile = (s) => softEdges(s);
   hoodMat.customProgramCacheKey = () => 'hood';
   for (const g of [shellGeometry('hood', HOOD, 0.22), shellGeometry('trunk', TRUNK, 0.24)]) {

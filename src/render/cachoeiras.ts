@@ -8,7 +8,7 @@ import * as K from './parkProps';
 import { RED } from './props';
 import { addBunting, Chunks, createSign, createTufts, GATE_X, scatter, scatterLod, signedDistance, smooth, type World } from './scenery';
 import { Builder, mat, rng, softEdges, toyMaterial } from './toy';
-import { addCurbs, createRoad, noiseCanvas, surfaceTexture } from './trackMesh';
+import { addCurbs, createRoad, noiseCanvas, surfaceTexture, turfHeight } from './trackMesh';
 import { REFLECTED, Water } from './water';
 
 const X0 = -130;
@@ -453,7 +453,7 @@ export function createCachoeiras(track: Track, quality: 'high' | 'low'): World {
   const boulders = [...rocks.map((q) => mat(q.x, q.y, q.z, 0, r() * 6.28, 0, q.k * 1.2, q.k, q.k)), ...pebbles];
   for (const seed of [1, 4]) scatter(group, (b) => K.stone(b, seed), boulders.filter((_, i) => (i % 2 ? 1 : 4) === seed), true);
 
-  group.add(createTufts(track, high ? 5200 : 1600, moving, (x, z) => Math.abs(height(x, z)) > 0.25 || grassy(x, z) < 0.6));
+  group.add(createTufts(track, high ? 13000 : 3600, moving, (x, z) => Math.abs(height(x, z)) > 0.25 || grassy(x, z) < 0.6));
 
   chunks.addTo(group);
   return {
@@ -497,7 +497,7 @@ function createGround(height: (x: number, z: number) => number, ground: THREE.Te
   full.setIndex(faces(0, w - 1, 0, zs.length - 1));
   full.computeVertexNormals();
 
-  const surf = surfaceTexture(256, noiseCanvas(256, [96, 48, 24, 8], 3), 1.3);
+  const surf = surfaceTexture(512, turfHeight(512), 1.6, noiseCanvas(512, [96, 48, 24, 8], 3));
   const m = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.95 });
   m.userData.textures = [surf];
   m.onBeforeCompile = (s) => {
@@ -511,8 +511,8 @@ function createGround(height: (x: number, z: number) => number, ground: THREE.Te
         /* glsl */ `
         vec2 at = vSpot.xz;
         vec3 fine = texture2D(surf, at * 0.23).rgb;
-        float mid = texture2D(surf, at * 0.031).b;
-        float wide = texture2D(surf, at * 0.0063 + 0.37).b;
+        float mid = texture2D(surf, at * 0.031).a;
+        float wide = texture2D(surf, at * 0.0063 + 0.37).a;
         vec4 g = texture2D(ground, (at - vec2(${X0.toFixed(1)}, ${Z0.toFixed(1)})) / ${SIZE.toFixed(1)});
         float turf = smoothstep(0.40, 0.60, g.g + (fine.b - 0.5) * 0.25);
         vec3 lawn = vec3(0.185, 0.43, 0.035);

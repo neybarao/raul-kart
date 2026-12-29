@@ -5,7 +5,7 @@ import type { Track } from '../game/track';
 import * as P from './props';
 import { addBunting, Chunks, createSign, createTufts, GATE_X, scatter, smooth, type World } from './scenery';
 import { Builder, extrude, mat, rng, softEdges, starShape, tube } from './toy';
-import { addCurbs, addFences, createRoad, noiseCanvas, surfaceTexture } from './trackMesh';
+import { addCurbs, addFences, createRoad, noiseCanvas, surfaceTexture, turfHeight } from './trackMesh';
 
 export function createVila(track: Track, quality: 'high' | 'low'): World {
   const group = new THREE.Group();
@@ -29,7 +29,7 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
   const gp = ground.getAttribute('position');
   for (let i = 0; i < gp.count; i++) gp.setY(i, height(gp.getX(i), gp.getZ(i)));
   ground.computeVertexNormals();
-  const grassTex = surfaceTexture(256, noiseCanvas(256, [96, 48, 24, 8], 3), 1.3);
+  const grassTex = surfaceTexture(512, turfHeight(512), 1.6, noiseCanvas(512, [96, 48, 24, 8], 3));
   const grass = new THREE.MeshStandardMaterial({ color: '#6fb52f', roughness: 0.95 });
   grass.userData.textures = [grassTex];
   grass.onBeforeCompile = (s) => {
@@ -41,8 +41,8 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 fine = texture2D(surf, vXZ * 0.23).rgb;
-        float mid = texture2D(surf, vXZ * 0.031).b;
-        float wide = texture2D(surf, vXZ * 0.0063 + 0.37).b;
+        float mid = texture2D(surf, vXZ * 0.031).a;
+        float wide = texture2D(surf, vXZ * 0.0063 + 0.37).a;
         diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.72, 0.86, 0.7), diffuseColor.rgb * vec3(1.25, 1.1, 0.9), smoothstep(0.35, 0.65, wide * 0.6 + mid * 0.4));
         diffuseColor.rgb *= 0.74 + 0.5 * fine.b;`,
       )
@@ -262,7 +262,7 @@ export function createVila(track: Track, quality: 'high' | 'low'): World {
     });
   }
 
-  group.add(createTufts(track, quality === 'high' ? 5200 : 1600, moving, (x, z) => Math.hypot(x - plaza.x, z - plaza.z) < 18));
+  group.add(createTufts(track, quality === 'high' ? 13000 : 3600, moving, (x, z) => Math.hypot(x - plaza.x, z - plaza.z) < 18));
 
   // ---------- balões no céu ----------
   ([[30, 46, 20, P.RED, '#fff4e0'], [190, 58, -30, P.BLUE, P.YELLOW], [225, 44, 140, P.PURPLE, '#ffd7ec'], [60, 60, 180, P.GREEN, '#fff4e0']] as const).forEach(([x, y, z, a, c], i) => {

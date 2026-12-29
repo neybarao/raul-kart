@@ -5,7 +5,7 @@ import type { Track } from '../game/track';
 import { createMotes } from './forestLight';
 import { Chunks, createSign, createTufts, GATE_X, scatter, scatterLod, signedDistance, smooth, type World } from './scenery';
 import { Builder, mat, rng, softEdges } from './toy';
-import { addCurbs, createRoad, noiseCanvas, surfaceTexture } from './trackMesh';
+import { addCurbs, createRoad, noiseCanvas, surfaceTexture, turfHeight } from './trackMesh';
 import * as T from './tuscanProps';
 import { createSunset } from './tuscanSky';
 
@@ -354,7 +354,7 @@ export function createToscana(track: Track, quality: 'high' | 'low'): World {
   scatterLod(group, (b) => T.bush(b, 'near'), (b) => T.bush(b, 'far'), bushes, 24, high ? 15 : 8, moving, false);
   scatterLod(group, (b) => T.poppies(b, 'near'), (b) => T.poppies(b, 'far'), reds, 16, high ? 9 : 4, moving, false);
 
-  group.add(createTufts(track, high ? 5200 : 1600, moving, (x, z) => height(x, z) > 0.3 || wheat(x, z) > 0.2 || !free(x, z, -0.6), '#a7b440'));
+  group.add(createTufts(track, high ? 13000 : 3600, moving, (x, z) => height(x, z) > 0.3 || wheat(x, z) > 0.2 || !free(x, z, -0.6), '#a7b440'));
   const motes = createMotes(high ? 70 : 30);
   group.add(motes.points);
   moving.push(motes.update);
@@ -399,7 +399,7 @@ function createGround(height: (x: number, z: number) => number, wheat: (x: numbe
   full.setIndex(faces(0, w - 1, 0, zs.length - 1));
   full.computeVertexNormals();
 
-  const surf = surfaceTexture(256, noiseCanvas(256, [96, 48, 24, 8], 3), 1.3);
+  const surf = surfaceTexture(512, turfHeight(512), 1.6, noiseCanvas(512, [96, 48, 24, 8], 3));
   const m = new THREE.MeshStandardMaterial({ color: '#93a528', roughness: 0.95 });
   m.userData.textures = [surf];
   m.onBeforeCompile = (s) => {
@@ -413,8 +413,8 @@ function createGround(height: (x: number, z: number) => number, wheat: (x: numbe
         '#include <color_fragment>',
         /* glsl */ `#include <color_fragment>
         vec3 fine = texture2D(surf, vSpot.xz * 0.23).rgb;
-        float mid = texture2D(surf, vSpot.xz * 0.031).b;
-        float wide = texture2D(surf, vSpot.xz * 0.0063 + 0.37).b;
+        float mid = texture2D(surf, vSpot.xz * 0.031).a;
+        float wide = texture2D(surf, vSpot.xz * 0.0063 + 0.37).a;
         diffuseColor.rgb = mix(diffuseColor.rgb * vec3(0.66, 0.84, 0.75), diffuseColor.rgb * vec3(1.28, 1.12, 0.95), smoothstep(0.35, 0.65, wide * 0.6 + mid * 0.4));
         // talhões das colinas: pasto claro, verde e dourado
         float plot = texture2D(surf, vSpot.xz * 0.0031 + 0.11).b;

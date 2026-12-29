@@ -70,14 +70,15 @@ uma versão simples por código no lugar.
 ## Efeitos visuais
 | Efeito | Como está |
 |---|---|
-| Procedural noise | asfalto, grama e folhagem |
-| Normal, roughness e AO | normal e rugosidade no asfalto; normal na grama; oclusão simulada nas cores dos vértices |
+| Procedural noise | asfalto, grama, folhagem e desgaste leve de plástico e madeira |
+| Normal, roughness e AO | brita, marcas de pneu e rugosidade no asfalto; folhinhas com relevo na grama e nas copas; oclusão simulada nas cores dos vértices |
 | HDRI sky | luz e reflexos gerados a partir do próprio céu do jogo; Aquário Azul, Neve no Chile e Colinas da Toscana têm céu próprio |
-| Soft shadows | sombra em tempo real acompanhando o jogador |
+| Soft shadows | sombra em tempo real em volta do jogador; dali em diante vale um mapa feito uma vez, ao montar a pista (`shadows.ts`) |
+| Ambient occlusion | sombra de contato onde os objetos encostam, em meia resolução (`post.ts`); desliga sozinha se o aparelho não acompanhar |
 | Subsurface scattering | versão leve: luz nas bordas de pele, folhas e plástico |
 | Caustics | reflexo ondulado da água no piso do Aquário Azul: duas teias de luz que se cruzam no shader |
 | Particles | estrelas, nitro, grama, confete, luzinhas no ar da floresta e flocos de neve |
-| Motion blur | versão leve: linhas de velocidade e câmera abrindo no turbo |
+| Motion blur | rastro calculado pelo movimento da câmera e pela distância de cada ponto (`post.ts`), mais forte no nitro; pilotos e karts ficam nítidos. "Menos movimento" nos ajustes desliga |
 | Color grade | dentro do tone mapping, sem custo extra |
 | Planar reflection | no mar da Praia dos Coqueiros; desliga sozinho se o aparelho não acompanhar |
 | Volumetric light | raios de sol entre as copas do Bosque Encantado: faixas alinhadas com o sol que encaram a câmera; metade some sozinha se o aparelho não acompanhar |

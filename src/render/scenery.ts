@@ -207,15 +207,20 @@ export function createTufts(track: Track, count: number, moving: ((t: number, ey
   const pos: number[] = [];
   const nor: number[] = [];
   const tip: number[] = [];
-  for (let k = 0; k < 4; k++) {
-    const a = k * 1.7;
-    const dx = Math.cos(a);
-    const dz = Math.sin(a);
-    const lean = 0.13;
-    const h = 0.34 + (k % 3) * 0.08;
-    pos.push(-dx * 0.05 + dz * 0.05, 0, -dz * 0.05 + dx * 0.05, dx * 0.05 + dz * 0.05, 0, dz * 0.05 + dx * 0.05, dz * lean, h, -dx * lean);
-    nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0);
-    tip.push(0, 0, 1);
+  // moita de 7 folhas em leque, cada uma com uma dobra
+  for (let k = 0; k < 7; k++) {
+    const a = k * 2.4;
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    const h = 0.2 + ((k * 5) % 7) * 0.035;
+    const out = 0.04 + (k % 3) * 0.03;
+    const w = 0.026;
+    const at = (side: number, up: number, away: number) => {
+      pos.push(dx * away - dz * side, h * up, dz * away + dx * side);
+      nor.push(0, 1, 0);
+      tip.push(up);
+    };
+    const [a0, a1, b0, b1, c0] = [[-w, 0, out * 0.4], [w, 0, out * 0.4], [-w * 0.75, 0.55, out], [w * 0.75, 0.55, out], [0, 1, out * 2.4]];
+    for (const v of [a0, a1, b1, a0, b1, b0, b0, b1, c0]) at(v[0], v[1], v[2]);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -223,7 +228,7 @@ export function createTufts(track: Track, count: number, moving: ((t: number, ey
   g.setAttribute('tip', new THREE.Float32BufferAttribute(tip, 1));
   const time = { value: 0 };
   moving.push((t) => (time.value = t));
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.9, side: THREE.DoubleSide, depthWrite: false });
   m.onBeforeCompile = (s) => {
     s.uniforms.time = time;
     s.vertexShader = s.vertexShader
@@ -234,16 +239,17 @@ export function createTufts(track: Track, count: number, moving: ((t: number, ey
         transformed.x += tip * 0.09 * sin(time * 1.9 + where.x * 0.35 + where.y * 0.22);`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vTip;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.55 + 0.65 * vTip;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.62 + 0.5 * vTip;')
       // lâmina vista por trás recebe a mesma luz do chão, sem virar uma mancha escura
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);');
   };
   const r = rng(909);
+  const tint = new THREE.Color();
   const sectors = 16;
   const lists: THREE.Matrix4[][] = Array.from({ length: sectors }, () => []);
   for (let i = 0; i < count; i++) {
     const s = r() * track.length;
-    const lat = (r() < 0.5 ? -1 : 1) * (7.1 + r() ** 1.6 * 11);
+    const lat = (r() < 0.5 ? -1 : 1) * (7.1 + r() ** 1.9 * 11);
     const p = track.at(s, lat);
     if (skip(p.x, p.z)) continue;
     const k = 0.8 + r() * 0.9;
@@ -253,7 +259,10 @@ export function createTufts(track: Track, count: number, moving: ((t: number, ey
   for (const l of lists) {
     const mesh = new THREE.InstancedMesh(g, m, l.length);
     l.forEach((x, i) => mesh.setMatrixAt(i, x));
+    l.forEach((_, i) => mesh.setColorAt(i, tint.setRGB(0.82 + r() * 0.36, 0.86 + r() * 0.26, 0.7 + r() * 0.4)));
     mesh.receiveShadow = true;
+    // por último e sem gravar profundidade: folha fina viraria mancha na oclusão de contato
+    mesh.renderOrder = 1;
     mesh.computeBoundingSphere();
     group.add(mesh);
   }
