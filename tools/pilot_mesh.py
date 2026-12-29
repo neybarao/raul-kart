@@ -193,6 +193,7 @@ SKIN, HAIR, CLOTH, GLOSS = 0, 1, 2, 3     # de que é feito cada ponto: muda o b
 EYES_AT = 58           # altura, no recorte do rosto, em que começa a máscara dos olhos
 FACE = (186, 182)     # rosto recortado de cada expressão: largura e altura em px da folha, até o queixo
 EXPRESSIONS = {'laugh': (330, 632), 'wow': (622, 916), 'brave': (917, 1206), 'sad': (1210, 1515)}
+WORDS = {'laugh': 'risada', 'wow': 'susto', 'brave': 'determinacao', 'sad': 'tristeza'}      # nomes das imagens grandes
 # olho do Nunu: o branco se confunde com o pelo, então vem medido a partir da íris (para fora, y, raios)
 EYE_FUR = {'smile': (7, -4, 21.5, 20.5), 'wow': (7.5, -2, 22, 22), 'brave': (6.5, -2, 21.5, 20), 'sad': (6.5, 1.5, 22, 16.5)}
 
@@ -360,7 +361,7 @@ def normals(v, f):
 
 class Pilot:
     def __init__(self, name, folder):
-        self.name = name
+        self.name, self.folder = name, Path(folder)
         p = self.p = PILOTS[name]
         self.sheet = self.raw = np.asarray(Image.open(Path(folder) / p['sheet']).convert('RGB'))
         self.fine = np.asarray(Image.fromarray(self.sheet).resize((self.sheet.shape[1] * FINE, self.sheet.shape[0] * FINE), Image.LANCZOS)).copy()
@@ -436,6 +437,18 @@ class Pilot:
         out = np.clip(out + np.clip(gap, -24, 24), 0, 255)
         print(view, 'imagem grande: escala', round(best[0], 2), 'diferença', round(np.abs(low - ref).mean(), 1), 'ajuste', round(float(np.hypot(u, v).max()), 1), 'px')
         self.fine[y0 * FINE:y1 * FINE, a * FINE:b * FINE] = out.round().astype('uint8')
+        if view == 'front':
+            where, gap = at(*best, fx + up(u), fy + up(v)), np.clip(gap, -24, 24)
+
+            def other(face):
+                """Outra expressão no mesmo enquadramento da frente: a arte fina e a do tamanho da folha."""
+                art = np.clip(take(face, *where, order=3) + gap, 0, 255)
+                fine, sheet = self.fine.copy(), self.raw.copy()
+                fine[y0 * FINE:y1 * FINE, a * FINE:b * FINE] = art.round().astype('uint8')
+                sheet[y0:y1, a:b] = np.stack([nd.gaussian_filter(art[..., i], 1.2)[1::FINE, 1::FINE] for i in range(3)], 2).round().astype('uint8')
+                return fine, sheet
+
+            self.expression = other
 
     def retouch(self, sheet):
         """Tira da arte o que vira peça 3D de verdade, preenchendo com a cor vizinha."""
@@ -602,7 +615,7 @@ class Pilot:
         for i, (k, t) in enumerate(self.faces.items()):
             x = i * (fw + 4)
             im = Image.fromarray(t)
-            atlas.paste(crisp(im) if k == 'bare' else im.filter(ImageFilter.UnsharpMask(1.1 * z, 60, 2)), (x, row))
+            atlas.paste(crisp(im) if k in self.sharp else im.filter(ImageFilter.UnsharpMask(1.1 * z, 60, 2)), (x, row))
             shift[k] = [(x - self.face_at[0] * z) / W, (row - self.face_at[1] * z) / H]
         q = z / 2                                      # máscaras com metade da resolução
         for i, (k, m) in enumerate(self.masks.items()):
@@ -630,7 +643,7 @@ class Pilot:
         grey = self.sheet.astype(float) @ LUMA
         nose = grey[ny - 14:ny + 14, cx - 24:cx + 24]
         self.face_at = (cx - FACE[0] // 2 - p['crop']['front'][0], p.get('chin', 262) - FACE[1] - self.y0)
-        self.faces, self.masks, self.iris, self.lid = {}, {}, {}, {}
+        self.faces, self.masks, self.iris, self.lid, self.sharp = {}, {}, {}, {}, {'bare'}
         off = np.array([p['crop']['front'][0], self.y0])
         front = tiles['front']
         found = [read_eye(self.raw, cx + s * 28, ny - 22, 14.3, skin, s, EYE_FUR['smile'] if fur else None) for s in (-1, 1)]
@@ -666,6 +679,19 @@ class Pilot:
 
         k = 1.085                                      # as cabeças das expressões são um pouco maiores
         for key, (a, b) in EXPRESSIONS.items():
+            big = self.folder / f'{self.name}-{WORDS[key]}.png'
+            if big.exists():                           # imagem grande: mesmo enquadramento da frente
+                art, small = self.expression(np.asarray(Image.open(big).convert('RGB')))
+                if key != 'laugh':
+                    eyes = [read_eye(small, cx + s * 28, ny - 22, 14.3, skin, s, EYE_FUR[key] if fur else None) for s in (-1, 1)]
+                    print(key, 'imagem grande, íris', [q.round(1).tolist() for q, _ in eyes])
+                    for q, m in eyes:
+                        art = no_iris(art, q, m, FINE)
+                    store(key, eyes, lambda x, y: (x, y))
+                    self.iris[key] = [[round(float(v), 2) for v in (*(q[:2] - off + 0.5), *(q[2:] * 1.07))] for q, _ in eyes]
+                self.faces[key] = np.clip(lift(art, fx * FINE + (FINE - 1) / 2, fy * FINE + (FINE - 1) / 2), 0, 255).round().astype('uint8')
+                self.sharp.add(key)
+                continue
             part = figure_mask(self.raw[664:960, a:b], 9 if fur else 22)
             lab, n = nd.label(part)
             part = lab == 1 + np.argmax(nd.sum(part, lab, range(1, n + 1)))
