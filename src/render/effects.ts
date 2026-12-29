@@ -129,8 +129,8 @@ export function createBubble(): THREE.Mesh {
       fragmentShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP; uniform float time;
         void main() { vec3 n = normalize(vN); float f = 1.0 - abs(dot(n, normalize(vV)));
           vec3 c = 0.6 + 0.4 * cos(6.283 * (vec3(0.55, 0.8, 0.95) + f * 0.9 + vP.y * 0.12 + time * 0.12));
-          float spot = smoothstep(0.982, 0.995, dot(n, normalize(vec3(-0.5, 0.66, 0.56))));
-          gl_FragColor = vec4(mix(c, vec3(1.0), spot), 0.08 + pow(f, 2.2) * 0.75 + spot * 0.7);
+          float spot = smoothstep(0.988, 0.997, dot(n, normalize(vec3(-0.5, 0.66, 0.56))));
+          gl_FragColor = vec4(mix(c, vec3(1.0), spot), 0.08 + pow(f, 2.2) * 0.75 + spot * 0.4);
           #include <colorspace_fragment>
         }`,
     }),

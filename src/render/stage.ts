@@ -366,7 +366,7 @@ export class Stage {
     }
     this.world?.reflect?.(this.renderer, this.scene, this.camera);
     const boost = this.camKick;
-    const shutter = this.reducedMotion || !race.started || race.player.finished ? 0 : (0.018 + 0.014 * boost) * smooth(4, 14, race.player.speed);
+    const shutter = this.reducedMotion || !race.started || race.player.finished ? 0 : (0.018 + 0.010 * boost) * smooth(4, 14, race.player.speed);
     this.drawn = this.post.race(this.scene, this.camera, dt, shutter);
     this.camera.clearViewOffset();
   }
