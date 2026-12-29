@@ -37,6 +37,14 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+/** Mapa de reflexos e luz ambiente tirado de uma cena só com o céu. */
+export function bakeSky(renderer: THREE.WebGLRenderer, env: THREE.Scene): THREE.WebGLRenderTarget {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const out = pmrem.fromScene(env, 0.02, 0.1, 1000);
+  pmrem.dispose();
+  return out;
+}
+
 export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): THREE.Group {
   const group = new THREE.Group();
   const make = (env: number) =>
@@ -50,9 +58,7 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   const envScene = new THREE.Scene();
   const envSky = make(1);
   envScene.add(envSky);
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(envScene, 0.02, 0.1, 1000).texture;
-  pmrem.dispose();
+  scene.environment = bakeSky(renderer, envScene).texture;
   envSky.geometry.dispose();
 
   const dome = make(0);
@@ -63,7 +69,8 @@ export function createSky(renderer: THREE.WebGLRenderer, scene: THREE.Scene): TH
   return group;
 }
 
-function createClouds(): THREE.Mesh {
+/** Nuvens gordinhas em volta do mapa; `lit` é a cor do lado do sol e `shade`, a de baixo. */
+export function createClouds(lit = new THREE.Vector3(1.08, 1.06, 1.03), shade = new THREE.Vector3(0.55, 0.76, 1.0)): THREE.Mesh {
   const r = rng(21);
   const b = new Builder();
   const puff = new THREE.IcosahedronGeometry(1, 3);
@@ -85,15 +92,15 @@ function createClouds(): THREE.Mesh {
   const m = new THREE.ShaderMaterial({
     vertexShader: `varying vec3 vN; varying vec3 vP;
       void main() { vN = normal; vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `varying vec3 vN; uniform vec3 sun;
+    fragmentShader: `varying vec3 vN; uniform vec3 sun; uniform vec3 lit; uniform vec3 shade;
       void main() {
         vec3 n = normalize(vN);
         float l = smoothstep(-0.7, 0.8, n.y * 0.8 + dot(n, sun) * 0.5);
-        gl_FragColor = vec4(mix(vec3(0.55, 0.76, 1.0), vec3(1.08, 1.06, 1.03), l), 1.0);
+        gl_FragColor = vec4(mix(shade, lit, l), 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
-    uniforms: { sun: { value: SUN } },
+    uniforms: { sun: { value: SUN }, lit: { value: lit }, shade: { value: shade } },
   });
   const mesh = new THREE.Mesh(b.build(), m);
   mesh.frustumCulled = false;

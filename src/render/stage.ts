@@ -8,17 +8,31 @@ import { createDriver, poseArms, type DriverModel } from './driverModel';
 import { createBubble, createFlames, flameTime, glowTexture, Particles, Pickups } from './effects';
 import { createKart, type KartModel } from './kartModel';
 import { Mood } from './mood';
-import { createSky, installColorGrade, SUN } from './sky';
+import { bakeSky, createSky, installColorGrade, SUN } from './sky';
 import { Builder, mat, toyMaterial } from './toy';
 import { box } from './props';
+import { createAquario } from './aquario';
 import { createBosque } from './bosque';
+import { createCachoeiras } from './cachoeiras';
+import { createNeve } from './neve';
 import { createPraia } from './praia';
+import { createReino } from './reino';
 import { smooth, type World } from './scenery';
+import { createToscana } from './toscana';
 import { createVila } from './vila';
 import { REFLECTED } from './water';
 
 /** Construtor do cenário de cada pista, pelo id dela. */
-const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = { '01': createVila, '02': createPraia, '03': createBosque };
+const WORLDS: Record<string, (track: Track, quality: 'high' | 'low') => World> = {
+  '01': createVila,
+  '02': createPraia,
+  '03': createBosque,
+  '04': createCachoeiras,
+  '05': createReino,
+  '06': createAquario,
+  '07': createNeve,
+  '08': createToscana,
+};
 
 const HAZE = { color: '#a9d8f5', near: 90, far: 430 };
 
@@ -74,7 +88,7 @@ function createShadowProxy(): THREE.Mesh {
 
 function release(world: World): void {
   const shared = toyMaterial();
-  world.group.traverse((o) => {
+  const free = (o: THREE.Object3D) => {
     if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
     o.geometry.dispose();
     if (o instanceof THREE.InstancedMesh) o.dispose();
@@ -84,7 +98,10 @@ function release(world: World): void {
     // texturas usadas só dentro do shader
     (m.userData.textures as THREE.Texture[] | undefined)?.forEach((t) => t.dispose());
     m.dispose();
-  });
+  };
+  world.group.traverse(free);
+  world.sky?.dome.traverse(free);
+  world.sky?.env.traverse(free);
   world.dispose?.();
 }
 
@@ -98,8 +115,12 @@ export class Stage {
   private readonly scene = new THREE.Scene();
   private readonly garage = new THREE.Scene();
   private readonly sun = new THREE.DirectionalLight('#fff0d6', 3.1);
+  /** céu, luz ambiente e sol de quem não tem os próprios */
+  private readonly noon: { dome: THREE.Object3D; env: THREE.Texture | null; light: THREE.Vector3 };
+  private ownEnv: THREE.WebGLRenderTarget | null = null;
   private readonly lowEnd: boolean;
   private world: World | null = null;
+  private dust = DUST;
   private worldId = '';
   private pickups: Pickups | null = null;
   private actors: Actor[] = [];
@@ -132,6 +153,7 @@ export class Stage {
     sky.traverse((o) => o.layers.enable(REFLECTED));
     this.sun.layers.enable(REFLECTED);
     this.scene.add(sky);
+    this.noon = { dome: sky, env: this.scene.environment, light: SUN.clone() };
     this.scene.environmentIntensity = 0.78;
     this.scene.fog = new THREE.Fog(HAZE.color, HAZE.near, HAZE.far);
     this.setupSun(this.sun, this.lowEnd ? 1024 : 2048, 34);
@@ -178,16 +200,32 @@ export class Stage {
     if (this.hasTrack(track)) return;
     if (this.world) {
       this.scene.remove(this.world.group);
+      if (this.world.sky) this.scene.remove(this.world.sky.dome);
       release(this.world);
     }
     this.world = WORLDS[track.data.id](track, this.lowEnd ? 'low' : 'high');
     this.worldId = track.data.id;
+    this.dust = this.world.dust?.map(C) ?? DUST;
     this.scene.add(this.world.group);
     const { color, near, far } = this.world.haze ?? HAZE;
     const fog = this.scene.fog as THREE.Fog;
     fog.color.set(color);
     fog.near = near;
     fog.far = far;
+    this.applySky(this.world.sky);
+  }
+
+  /** Troca céu, luz ambiente e sol pelos da pista, ou volta aos de sempre. */
+  private applySky(look: World['sky']): void {
+    this.ownEnv?.dispose();
+    this.ownEnv = look ? bakeSky(this.renderer, look.env) : null;
+    this.scene.environment = this.ownEnv?.texture ?? this.noon.env;
+    this.scene.environmentIntensity = look?.ambient ?? 0.78;
+    this.noon.dome.visible = !look;
+    if (look) this.scene.add(look.dome);
+    SUN.copy(look?.light ?? this.noon.light);
+    this.sun.color.set(look?.color ?? '#fff0d6');
+    this.sun.intensity = look?.intensity ?? 3.1;
   }
 
   private model(d: Driver): { kart: KartModel; driver: DriverModel } {
@@ -372,7 +410,7 @@ export class Stage {
     a.bubble.scale.setScalar(1 + Math.sin(this.time * 4) * 0.02);
 
     if (k.onGrass && k.speed > 5 && Math.random() < dt * 26) {
-      this.particles.emit(this.tmp.set(x - Math.sin(h) * 1.2 + (Math.random() - 0.5) * 1.6, 0.25, z - Math.cos(h) * 1.2 + (Math.random() - 0.5) * 1.6), [(Math.random() - 0.5) * 1.5, 1.6, (Math.random() - 0.5) * 1.5], DUST[Math.random() < 0.5 ? 0 : 1], 0.5, 0.6, 1);
+      this.particles.emit(this.tmp.set(x - Math.sin(h) * 1.2 + (Math.random() - 0.5) * 1.6, 0.25, z - Math.cos(h) * 1.2 + (Math.random() - 0.5) * 1.6), [(Math.random() - 0.5) * 1.5, 1.6, (Math.random() - 0.5) * 1.5], this.dust[Math.random() < 0.5 ? 0 : 1], 0.5, 0.6, 1);
     }
   }
 
