@@ -9,7 +9,8 @@ html, body { overflow: hidden; touch-action: none; overscroll-behavior: none; }
 body { background: radial-gradient(120% 90% at 70% 40%, #5fe3f0, var(--aqua) 60%, #06a3c4); color: var(--navy); font-family: 'Nunito Variable', system-ui, sans-serif; font-weight: 800; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 #ui { position: fixed; inset: 0; pointer-events: none; }
-#ui > * { position: absolute; inset: 0; padding: calc(1.1rem + var(--sat)) calc(1.3rem + var(--sar)) calc(1.1rem + var(--sab)) calc(1.3rem + var(--sal)); }
+/* isolate: o z-index de dentro de uma tela não passa por cima da tela seguinte */
+#ui > * { position: absolute; inset: 0; isolation: isolate; padding: calc(1.1rem + var(--sat)) calc(1.3rem + var(--sar)) calc(1.1rem + var(--sab)) calc(1.3rem + var(--sal)); }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; pointer-events: auto; touch-action: manipulation; }
 button:focus-visible { outline: 4px solid var(--navy); outline-offset: 3px; }
@@ -34,7 +35,7 @@ svg { display: block; width: 100%; height: 100%; }
 #drivers .card .pic { background-size: contain; background-position: 50% 100%; }
 .card .name { flex: none; padding: .3em .2em .35em; font-size: clamp(13px, calc(var(--u) * 1.35), 21px); line-height: 1.05; font-weight: 900; text-align: center; }
 .card[aria-checked='true'] { box-shadow: 0 0 0 calc(var(--u) * .48) var(--yellow), 0 calc(var(--u) * .9) calc(var(--u) * 1.3) #0a2a5050; transform: scale(1.03); z-index: 1; }
-.card .tick { position: absolute; top: calc(var(--u) * -.8); right: calc(var(--u) * -.8); width: calc(var(--u) * 2.8); aspect-ratio: 1; padding: calc(var(--u) * .5); border-radius: 50%; background: var(--yellow); display: none; }
+.card .tick { position: absolute; top: calc(var(--u) * -.8); right: calc(var(--u) * -.8); width: calc(var(--u) * 2.8); height: calc(var(--u) * 2.8); padding: calc(var(--u) * .5); border-radius: 50%; background: var(--yellow); display: none; }
 .card[aria-checked='true'] .tick { display: block; }
 .card:disabled { cursor: default; background: #e9e3d4; }
 .card:disabled .pic { filter: saturate(.35) opacity(.6); }
@@ -100,7 +101,6 @@ svg { display: block; width: 100%; height: 100%; }
 @media (hover: hover) and (pointer: fine) { #hud .steer { display: none; } }
 
 @media (orientation: portrait) {
-  .toggles { grid-template-columns: minmax(0, 1fr); }
   #hud .map { width: calc(var(--u) * 12); }
   .round { width: 19vw; }
   #hud .nitro { width: 23vw; }
@@ -111,13 +111,15 @@ svg { display: block; width: 100%; height: 100%; }
 }
 
 /* ---------- painéis ---------- */
-.veil { background: #0b1e4699; display: grid; place-items: center; pointer-events: auto; }
+/* a sombra escurece também a faixa que o iPhone deixa fora da página, embaixo, no app instalado */
+.veil { background: #0b1e4699; box-shadow: 0 0 0 100vmax #0b1e4699; display: grid; place-items: center; pointer-events: auto; }
 .panel { grid-template-columns: minmax(0, 1fr); width: min(100%, 620px); max-height: 100%; overflow: auto; padding: clamp(16px, 3.4vh, 34px); display: grid; gap: clamp(10px, 2vh, 18px); touch-action: pan-y; }
 .panel h2 { margin: 0; font: 400 clamp(26px, 5.4vh, 44px)/1.05 var(--display); text-align: center; }
 .panel p { margin: 0; text-align: center; font-size: 18px; }
 .panel .cta { width: 100%; font-size: clamp(20px, 3.8vh, 30px); min-height: 56px; }
 .row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 12px; }
 .toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (orientation: portrait) { .toggles { grid-template-columns: minmax(0, 1fr); } }
 .toggle { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 56px; padding: 6px 14px; border-radius: 16px; background: #fff; text-align: left; font-size: 16px; line-height: 1.1; }
 .toggle i { flex: none; width: 52px; height: 30px; border-radius: 99px; background: #9aa6bb; position: relative; font: 900 11px/30px 'Nunito Variable', sans-serif; color: #fff; text-align: right; padding-right: 7px; }
 .toggle i::before { content: ''; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; }
@@ -125,7 +127,7 @@ svg { display: block; width: 100%; height: 100%; }
 .toggle[aria-checked='true'] i { background: #17914f; text-align: left; padding: 0 0 0 7px; }
 .toggle[aria-checked='true'] i::before { transform: translateX(22px); }
 .toggle[aria-checked='true'] i::after { content: 'sim'; }
-#result { background: linear-gradient(90deg, #0b1e4600 35%, #0b1e4666); place-items: center end; }
+#result { box-shadow: none; background: linear-gradient(90deg, #0b1e4600 35%, #0b1e4666); place-items: center end; }
 #result .panel { width: min(48vw, 520px); }
 #result .place { font: 400 clamp(40px, 10vh, 84px)/1 var(--display); text-align: center; }
 #result .got { display: flex; justify-content: center; align-items: center; gap: .3em; font: 400 26px/1 var(--display); }
